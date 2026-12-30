@@ -14,32 +14,10 @@
 - 出場時間與應繳金額明細、歷史紀錄及 CSV 匯出。
 - 使用瀏覽器 LocalStorage 保存示範資料。
 
-## 如何使用
-
-### 線上使用
-點智慧停車場 即可到網頁
-
-### 本機使用
-請將專案檔案下載後，在專案資料夾執行：
-
-```bash
-python -m http.server 8000
-```
-
-接著以瀏覽器開啟 `http://localhost:8000`。
-
-> 請勿直接以 `file://` 開啟首頁載入器；瀏覽器對本機檔案的 fetch 存取限制可能阻止載入主程式。
-
 ## 重要說明
 
 - 本專案為課程專題展示版。車牌辨識/OCR 數值及辨識結果屬於**模擬模式**，並非已串接真正的 AI 車牌影像辨識服務。
 - Webcam 功能用於展示攝影機影像預覽；不代表已完成影像辨識模型整合。
 - 資料儲存在目前瀏覽器的 LocalStorage，不是中央伺服器資料庫；不同裝置或瀏覽器的資料不會自動同步。
 - 系統使用 Tailwind CSS、Font Awesome 與 Google Fonts 的 CDN 資源，使用時需要網路連線。
-
-## 專案檔案
-
-- `index.html`：GitHub Pages 首頁載入器。
-- `smart-parking.html.gz.b64`：完整智慧停車場 HTML 主程式的 gzip/Base64 封裝。
-- `.github/workflows/pages.yml`：GitHub Pages 自動部署流程。
 
