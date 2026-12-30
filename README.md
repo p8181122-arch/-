@@ -21,3 +21,18 @@
 - 資料儲存在目前瀏覽器的 LocalStorage，不是中央伺服器資料庫；不同裝置或瀏覽器的資料不會自動同步。
 - 系統使用 Tailwind CSS、Font Awesome 與 Google Fonts 的 CDN 資源，使用時需要網路連線。
 
+
+## 線上展示（GitHub Pages）
+
+網站首頁檔案為 `index.html`。完成 GitHub Pages 設定後，可由以下網址開啟：
+
+https://p8181122-arch.github.io/-/
+
+### 啟用 GitHub Pages
+
+1. 開啟 Repository 的 **Settings → Pages**。
+2. 在 **Build and deployment** 的 **Source** 選擇 **GitHub Actions**。
+3. 回到 **Actions** 頁籤，確認 **Deploy static site to GitHub Pages** 工作流程成功。
+4. 成功後即可透過上方網址瀏覽專題。
+
+之後每次推送到 `main` 分支，GitHub Actions 都會自動重新部署網站。
