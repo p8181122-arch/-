@@ -1,0 +1,2433 @@
+<!DOCTYPE html>
+<html lang="zh-TW" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 智慧車牌辨識停車場管理系統 - 專題展示平台</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        slate: {
+                            850: '#151e2e',
+                            950: '#090d16'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* 自訂樣式與動畫 */
+        body {
+            background-color: #090d16;
+            color: #f1f5f9;
+            overflow-x: hidden;
+        }
+
+        /* 柵欄紅白條紋 */
+        .barrier-arm {
+            background: repeating-linear-gradient(
+                -45deg,
+                #ef4444,
+                #ef4444 18px,
+                #ffffff 18px,
+                #ffffff 36px
+            );
+            transform-origin: 16px 50%;
+            transition: transform 0.85s cubic-bezier(0.34, 1.56, 0.64, 1);
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
+        }
+
+        .barrier-arm.open {
+            transform: rotate(-86deg);
+        }
+
+        /* 監視器掃描線動畫 */
+        @keyframes scanline {
+            0% { top: 8%; opacity: 0.3; }
+            50% { top: 88%; opacity: 0.9; }
+            100% { top: 8%; opacity: 0.3; }
+        }
+
+        .ai-scan-line {
+            position: absolute;
+            left: 8%;
+            right: 8%;
+            height: 2px;
+            background: linear-gradient(90deg, transparent, #22d3ee, #10b981, #22d3ee, transparent);
+            box-shadow: 0 0 12px #22d3ee;
+            animation: scanline 3.2s ease-in-out infinite;
+            pointer-events: none;
+        }
+
+        /* 車牌模擬外框 */
+        .tw-plate {
+            background: linear-gradient(180deg, #ffffff 0%, #e2e8f0 100%);
+            color: #0f172a;
+            border: 3px solid #1e293b;
+            box-shadow: inset 0 0 0 2px #94a3b8, 0 8px 20px rgba(0,0,0,0.5);
+            letter-spacing: 0.08em;
+        }
+
+        /* 監視器網格背景 */
+        .cctv-bg {
+            background-color: #0c1322;
+            background-image: 
+                linear-gradient(rgba(34, 211, 238, 0.05) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(34, 211, 238, 0.05) 1px, transparent 1px);
+            background-size: 24px 24px;
+        }
+
+        /* 自訂捲軸 */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #475569;
+        }
+
+        /* 防呆錯誤搖晃動畫 */
+        @keyframes shakeError {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-6px); }
+            40%, 80% { transform: translateX(6px); }
+        }
+        .shake-error {
+            animation: shakeError 0.35s ease-in-out;
+            border-color: #ef4444 !important;
+        }
+
+        /* 車位平面圖格子樣式與狀態動畫 */
+        .parking-spot {
+            transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.35s ease, border-color 0.35s ease, box-shadow 0.35s ease;
+        }
+        .parking-spot:hover {
+            transform: translateY(-2px) scale(1.06);
+            z-index: 10;
+        }
+        @keyframes spotPulseHighlight {
+            0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(34, 211, 238, 0.8); }
+            50% { transform: scale(1.12); box-shadow: 0 0 0 8px rgba(34, 211, 238, 0); }
+            100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(34, 211, 238, 0); }
+        }
+        .spot-pulse {
+            animation: spotPulseHighlight 0.8s ease-out 2;
+            border-color: #22d3ee !important;
+            z-index: 20;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-cyan-500 selection:text-slate-950">
+
+    <!-- 頂部導航與系統狀態列 -->
+    <header class="sticky top-0 z-30 bg-slate-900/90 backdrop-blur-md border-b border-slate-800 px-4 lg:px-8 py-3">
+        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
+            <!-- 左側標題 -->
+            <div class="flex items-center gap-3">
+                <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/20">
+                    <i class="fa-solid fa-video text-white text-xl"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-lg md:text-xl font-bold tracking-tight text-white">AI 智慧車牌辨識停車場系統</h1>
+                        <span class="px-2 py-0.5 text-xs font-semibold rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">專題展示版</span>
+                    </div>
+                    <p class="text-xs text-slate-400">ANPR 自動車牌辨識 • 動態柵門控制 • 凌晨 01:00 跨日分段計費引擎</p>
+                </div>
+            </div>
+
+            <!-- 右側即時時間與音效/計費規則按鈕 -->
+            <div class="flex items-center gap-3">
+                <!-- 系統時間顯示 -->
+                <div class="bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-1.5 flex items-center gap-2.5">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <div class="text-right">
+                        <div class="text-[10px] text-slate-400 uppercase tracking-wider font-mono">SYSTEM CLOCK</div>
+                        <div id="liveClock" class="text-sm font-mono font-bold text-cyan-400">2026-11-05 21:56:00</div>
+                    </div>
+                </div>
+
+                <!-- 音效開關 -->
+                <button id="soundToggleBtn" onclick="toggleSound()" class="px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-sm font-medium transition flex items-center gap-2" title="切換語音與音效提示">
+                    <i id="soundIcon" class="fa-solid fa-volume-high text-cyan-400"></i>
+                    <span class="hidden sm:inline">音效開啟</span>
+                </button>
+
+                <!-- 重置預設示範資料 -->
+                <button onclick="resetToDemoDefaults()" class="px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-medium transition flex items-center gap-1.5" title="還原初始示範車輛與紀錄">
+                    <i class="fa-solid fa-rotate-right text-amber-400"></i>
+                    <span class="hidden md:inline">重置示範資料</span>
+                </button>
+
+                <!-- 計費規則說明觸發鈕 -->
+                <button onclick="toggleRuleModal(true)" class="px-3.5 py-2.5 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 text-sm font-medium transition flex items-center gap-2">
+                    <i class="fa-solid fa-scale-balanced"></i>
+                    <span>計費說明</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 主內容區 -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 lg:px-8 py-6 space-y-6">
+
+        <!-- 頂部即時數據儀表板 (4 張統計卡) -->
+        <section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <!-- 場內汽車 -->
+            <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 flex items-center justify-between shadow-lg">
+                <div>
+                    <p class="text-xs font-medium text-slate-400">目前場內汽車 (Car)</p>
+                    <div class="flex items-baseline gap-2 mt-1">
+                        <span id="statCarCount" class="text-2xl md:text-3xl font-extrabold font-mono text-sky-400">0</span>
+                        <span class="text-xs text-slate-500">/ <span id="statCarMax">30</span> 格</span>
+                    </div>
+                    <p class="text-[11px] text-slate-400 mt-1">計次 <span class="text-sky-300 font-semibold">$120</span> / 跨01:00重計</p>
+                </div>
+                <div class="w-12 h-12 rounded-2xl bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-400 text-xl">
+                    <i class="fa-solid fa-car-side"></i>
+                </div>
+            </div>
+
+            <!-- 場內機車 -->
+            <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 flex items-center justify-between shadow-lg">
+                <div>
+                    <p class="text-xs font-medium text-slate-400">目前場內機車 (Moto)</p>
+                    <div class="flex items-baseline gap-2 mt-1">
+                        <span id="statMotoCount" class="text-2xl md:text-3xl font-extrabold font-mono text-amber-400">0</span>
+                        <span class="text-xs text-slate-500">/ <span id="statMotoMax">50</span> 格</span>
+                    </div>
+                    <p class="text-[11px] text-slate-400 mt-1"><span class="text-amber-300 font-semibold">$10/時</span> • 當日上限 $30</p>
+                </div>
+                <div class="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 text-xl">
+                    <i class="fa-solid fa-motorcycle"></i>
+                </div>
+            </div>
+
+            <!-- 剩餘總車位 -->
+            <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 flex items-center justify-between shadow-lg">
+                <div>
+                    <p class="text-xs font-medium text-slate-400">剩餘可用車位</p>
+                    <div class="flex items-baseline gap-2 mt-1">
+                        <span id="statAvailableSpaces" class="text-2xl md:text-3xl font-extrabold font-mono text-emerald-400">80</span>
+                        <span class="text-xs text-slate-500">總計 80 格</span>
+                    </div>
+                    <div class="w-32 bg-slate-800 h-1.5 rounded-full mt-2 overflow-hidden">
+                        <div id="occupancyProgressBar" class="bg-emerald-400 h-full transition-all duration-500" style="width: 5%"></div>
+                    </div>
+                </div>
+                <div class="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 text-xl">
+                    <i class="fa-solid fa-square-parking"></i>
+                </div>
+            </div>
+
+            <!-- 今日累計營收 -->
+            <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 flex items-center justify-between shadow-lg">
+                <div>
+                    <p class="text-xs font-medium text-slate-400">累計實收總金額</p>
+                    <div class="flex items-baseline gap-1 mt-1">
+                        <span class="text-sm font-bold text-rose-400">NT$</span>
+                        <span id="statTotalRevenue" class="text-2xl md:text-3xl font-extrabold font-mono text-rose-400">0</span>
+                    </div>
+                    <p class="text-[11px] text-slate-400 mt-1">已結帳出場：<span id="statCompletedCount" class="text-slate-200 font-mono">0</span> 輛</p>
+                </div>
+                <div class="w-12 h-12 rounded-2xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400 text-xl">
+                    <i class="fa-solid fa-sack-dollar"></i>
+                </div>
+            </div>
+        </section>
+
+        <!-- 中央核心互動區：左欄 (Webcam + 動態柵欄) / 右欄 (車牌辨識控制台 + 01:00跨日時間模擬器 + 結帳明細) -->
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            
+            <!-- 左欄：Webcam 監視器與電動柵欄模擬區 (佔 7 欄) -->
+            <div class="lg:col-span-7 flex flex-col gap-6">
+                
+                <!-- 1. Webcam 監視器面板 -->
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
+                    <!-- 監視器頂部控制列 -->
+                    <div class="px-4 py-3 bg-slate-950/70 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex items-center gap-2">
+                            <!-- 一眼區分「模擬車牌模式」與「真實 Webcam 預覽模式」的醒目徽章 -->
+                            <span id="camModeSourceBadge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-mono font-extrabold bg-amber-500/20 text-amber-300 border border-amber-500/50 shadow-sm">
+                                <i class="fa-solid fa-flask"></i>
+                                🧪 模擬車牌辨識模式 (SIMULATION)
+                            </span>
+                            <span id="camChannelLabel" class="text-xs font-mono text-slate-300 hidden xl:inline">CH-01 進場車道鏡頭</span>
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-2">
+                            <!-- 切換進出場視角 -->
+                            <div class="bg-slate-900 p-0.5 rounded-lg border border-slate-800 flex text-xs">
+                                <button id="camTabEntry" onclick="switchCamChannel('ENTRY')" class="px-2.5 py-1 rounded-md bg-cyan-500/20 text-cyan-300 font-medium transition">進場鏡頭</button>
+                                <button id="camTabExit" onclick="switchCamChannel('EXIT')" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-slate-200 transition">出場鏡頭</button>
+                            </div>
+
+                            <!-- 開啟真實 Webcam 按鈕 -->
+                            <button id="realWebcamBtn" onclick="toggleRealWebcam()" class="px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-xs font-bold text-emerald-300 border border-emerald-500/40 transition flex items-center gap-1.5">
+                                <i class="fa-solid fa-video"></i>
+                                <span id="realWebcamBtnText">開啟真實 Webcam</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 監視器畫面主體 -->
+                    <div class="relative h-64 sm:h-72 cctv-bg flex items-center justify-center overflow-hidden select-none">
+                        <!-- 真實 Webcam Video 元素 (預設隱藏) -->
+                        <video id="webcamVideo" autoplay playsinline muted class="hidden absolute inset-0 w-full h-full object-cover z-0"></video>
+
+                        <!-- 當展示電腦無實體 Webcam 時的備援實況預覽背景 -->
+                        <div id="fallbackLiveCamCanvas" class="hidden absolute inset-0 w-full h-full bg-gradient-to-br from-slate-950 via-emerald-950/30 to-slate-950 flex flex-col items-center justify-center z-0">
+                            <div class="w-16 h-16 rounded-full bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center mb-2">
+                                <i class="fa-solid fa-video text-2xl text-emerald-400 animate-pulse"></i>
+                            </div>
+                            <div class="text-sm font-bold text-emerald-300 tracking-wide">WEBCAM 即時影像預覽</div>
+                            <div class="text-xs text-slate-400 mt-1">鏡頭連線待命中 • 可搭配右側控制台進行車牌辨識進出場</div>
+                        </div>
+
+                        <!-- 真實 Webcam 開啟時的專屬即時狀態提示 -->
+                        <div id="liveWebcamOverlayNotice" class="hidden absolute top-12 left-4 right-4 z-20 flex items-center justify-between pointer-events-none">
+                            <div class="bg-slate-950/90 border border-emerald-500/60 text-emerald-300 px-3 py-1.5 rounded-lg text-xs font-mono font-bold flex items-center gap-2 shadow-lg">
+                                <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></span>
+                                <span>LIVE WEBCAM • 攝影機即時預覽中</span>
+                            </div>
+                            <div class="hidden sm:block bg-slate-950/85 border border-slate-700 text-slate-300 px-2.5 py-1 rounded-lg text-[11px] font-mono">
+                                1080P • 30FPS • ANPR STANDBY
+                            </div>
+                        </div>
+
+                        <!-- 模擬車道視覺背景與模擬車牌特寫框 (當開啟真實鏡頭時整個區塊隱藏) -->
+                        <div id="simulatedLaneView" class="absolute inset-0 flex flex-col items-center justify-center p-4 z-10">
+                            <!-- 遠景車道誘導線 -->
+                            <svg class="absolute inset-0 w-full h-full opacity-25 pointer-events-none" viewBox="0 0 600 300" preserveAspectRatio="none">
+                                <polygon points="180,0 420,0 580,300 20,300" fill="#1e293b" />
+                                <line x1="180" y1="0" x2="20" y2="300" stroke="#38bdf8" stroke-width="3" stroke-dasharray="12,8" />
+                                <line x1="420" y1="0" x2="580" y2="300" stroke="#38bdf8" stroke-width="3" stroke-dasharray="12,8" />
+                                <line x1="300" y1="0" x2="300" y2="300" stroke="#facc15" stroke-width="2" stroke-dasharray="15,15" />
+                            </svg>
+
+                            <!-- 模擬車輛與車牌特寫卡片 -->
+                            <div id="simulatedVehicleCard" class="relative z-10 flex flex-col items-center transition-all duration-300 transform scale-100">
+                                <div class="flex items-center gap-2 mb-2 px-3 py-1 rounded-full bg-slate-900/90 border border-slate-700 text-xs text-slate-300">
+                                    <i id="previewVehicleIcon" class="fa-solid fa-motorcycle text-amber-400"></i>
+                                    <span id="previewVehicleTypeLabel">機車 (Motorcycle) 進入感應區</span>
+                                </div>
+
+                                <!-- 台灣車牌擬真盒 -->
+                                <div class="tw-plate px-6 py-3 rounded-xl text-center relative">
+                                    <div class="text-[10px] font-bold text-slate-500 tracking-widest uppercase -mt-1 mb-0.5">SIMULATED PLATE • 模擬車牌</div>
+                                    <div id="camPlatePreview" class="text-3xl sm:text-4xl font-mono font-extrabold tracking-wider">MBM-5678</div>
+                                    <!-- 四角辨識鎖定框 -->
+                                    <div class="absolute -inset-2 border-2 border-emerald-400/80 rounded-xl pointer-events-none animate-pulse"></div>
+                                </div>
+
+                                <div id="simulatedConfidenceBadge" class="mt-2 flex items-center gap-2 text-xs font-mono text-amber-300 bg-amber-950/85 border border-amber-500/40 px-3 py-0.5 rounded-md">
+                                    <i class="fa-solid fa-flask"></i>
+                                    <span id="aiConfidenceText">模擬 OCR 信心度: 99.4% (教學模擬數值)</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- AI 掃描線與 HUD 疊加層 -->
+                        <div class="ai-scan-line z-10"></div>
+
+                        <!-- HUD 四角準星 -->
+                        <div class="absolute inset-6 pointer-events-none z-10">
+                            <div class="absolute top-0 left-0 w-7 h-7 border-t-2 border-l-2 border-cyan-400"></div>
+                            <div class="absolute top-0 right-0 w-7 h-7 border-t-2 border-r-2 border-cyan-400"></div>
+                            <div class="absolute bottom-0 left-0 w-7 h-7 border-b-2 border-l-2 border-cyan-400"></div>
+                            <div class="absolute bottom-0 right-0 w-7 h-7 border-b-2 border-r-2 border-cyan-400"></div>
+                        </div>
+
+                        <!-- 左上與右下 OSD 時間戳記 -->
+                        <div class="absolute top-3 left-4 font-mono text-xs text-cyan-300 bg-slate-950/70 px-2 py-0.5 rounded border border-cyan-500/20 z-20">
+                            OSD: <span id="camOsdTime">2026-11-05 21:56:00</span>
+                        </div>
+                        <div class="absolute bottom-3 right-4 font-mono text-xs text-slate-300 bg-slate-950/70 px-2.5 py-0.5 rounded border border-slate-700 z-20">
+                            STATUS: <span id="camStatusBadge" class="text-emerald-400 font-bold">STANDBY READY</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2. 動態柵欄 (Barrier Gate) 與車道號誌視覺區 -->
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                        <div class="flex items-center gap-2.5">
+                            <i class="fa-solid fa-road-barrier text-amber-400 text-lg"></i>
+                            <h2 class="font-bold text-white">智慧車道電動柵門與號誌模擬器</h2>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <span id="gateTimerBadge" class="hidden text-xs font-mono px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                                通行倒數: 4s
+                            </span>
+                            <button onclick="manualToggleGate()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 border border-slate-700 transition">
+                                <i class="fa-solid fa-up-down mr-1 text-cyan-400"></i>手動升降測試
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 柵欄動畫畫布 -->
+                    <div class="relative h-52 bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 rounded-xl border border-slate-800 overflow-hidden p-4 flex flex-col justify-end">
+                        
+                        <!-- 右上角號誌燈與 LED 字幕機 -->
+                        <div class="absolute top-4 right-4 left-4 flex flex-wrap items-center justify-between gap-3 z-20">
+                            <!-- 紅綠燈號誌 -->
+                            <div class="flex items-center gap-2 bg-slate-950/90 border border-slate-800 px-3 py-2 rounded-xl shadow-inner">
+                                <div id="lightRed" class="w-5 h-5 rounded-full bg-red-500 shadow-[0_0_15px_#ef4444] transition-all duration-300"></div>
+                                <div id="lightGreen" class="w-5 h-5 rounded-full bg-emerald-950 border border-emerald-800 transition-all duration-300"></div>
+                                <span id="gateStateText" class="ml-1.5 text-xs font-bold text-red-400">柵欄關閉 (禁止通行)</span>
+                            </div>
+
+                            <!-- 車道 LED 跑馬燈提示 -->
+                            <div class="flex-1 min-w-[200px] bg-black border-2 border-slate-700 rounded-xl px-3.5 py-2 font-mono text-xs sm:text-sm text-amber-400 shadow-inner flex items-center justify-between">
+                                <span id="ledBoardText" class="truncate">歡迎光臨智慧停車場 請減速進行車牌辨識</span>
+                                <span class="text-[10px] text-slate-500 ml-2 shrink-0">LED</span>
+                            </div>
+                        </div>
+
+                        <!-- 柵欄底座與升降橫桿 -->
+                        <div class="relative flex items-end h-28 pb-2 pl-4 sm:pl-10">
+                            <!-- 柵欄黃黑主機柱 -->
+                            <div class="relative z-20 w-14 h-24 rounded-t-xl bg-gradient-to-b from-amber-400 to-amber-500 border-2 border-slate-950 flex flex-col items-center justify-between py-2 shadow-xl">
+                                <div class="w-7 h-7 rounded-full bg-slate-900 border-2 border-white flex items-center justify-center">
+                                    <div id="pillarAxisDot" class="w-2.5 h-2.5 rounded-full bg-red-500"></div>
+                                </div>
+                                <div class="w-full h-3 bg-slate-900"></div>
+                                <div class="text-[9px] font-black text-slate-950 tracking-tighter">GATE-01</div>
+                            </div>
+
+                            <!-- 紅白相間柵欄臂 -->
+                            <div id="barrierArm" class="barrier-arm relative z-10 -ml-5 mb-14 h-4 w-64 sm:w-80 md:w-96 rounded-r-full border border-slate-900 flex items-center justify-end pr-3">
+                                <span class="w-2.5 h-2.5 rounded-full bg-red-300 animate-ping"></span>
+                            </div>
+                        </div>
+
+                        <!-- 地面斑馬線與車道線 -->
+                        <div class="w-full h-3 bg-slate-800 rounded-full overflow-hidden flex">
+                            <div class="w-1/6 h-full bg-amber-400"></div>
+                            <div class="w-1/6 h-full bg-slate-800"></div>
+                            <div class="w-1/6 h-full bg-amber-400"></div>
+                            <div class="w-1/6 h-full bg-slate-800"></div>
+                            <div class="w-1/6 h-full bg-amber-400"></div>
+                            <div class="w-1/6 h-full bg-slate-800"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 右欄：車牌辨識模擬控制區 & 跨日時間模擬器 & 結算明細 (佔 5 欄) -->
+            <div class="lg:col-span-5 flex flex-col gap-6">
+                
+                <!-- 控制台主卡片 -->
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl flex flex-col gap-5">
+                    <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                        <div class="flex items-center gap-2">
+                            <i class="fa-solid fa-microchip text-cyan-400 text-lg"></i>
+                            <h2 class="font-bold text-white">車牌辨識與時間模擬控制台</h2>
+                        </div>
+                        <span class="text-xs text-slate-400">鍵盤輸入 / 隨機模擬</span>
+                    </div>
+
+                    <!-- 步驟 1：選擇車種 -->
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">
+                            1. 選擇辨識車種 (Vehicle Type)
+                        </label>
+                        <div class="grid grid-cols-2 gap-3">
+                            <button type="button" id="btnTypeMoto" onclick="selectVehicleType('MOTO')" class="p-3 rounded-xl border-2 border-amber-500 bg-amber-500/15 text-amber-300 flex items-center justify-center gap-2.5 font-bold transition">
+                                <i class="fa-solid fa-motorcycle text-lg"></i>
+                                <div class="text-left">
+                                    <div class="text-sm">機車 (Moto)</div>
+                                    <div class="text-[10px] font-normal text-amber-200/80">$10/時 • 當日最高$30</div>
+                                </div>
+                            </button>
+                            <button type="button" id="btnTypeCar" onclick="selectVehicleType('CAR')" class="p-3 rounded-xl border-2 border-slate-800 bg-slate-950/60 text-slate-400 hover:text-slate-200 flex items-center justify-center gap-2.5 font-bold transition">
+                                <i class="fa-solid fa-car-side text-lg"></i>
+                                <div class="text-left">
+                                    <div class="text-sm">汽車 (Car)</div>
+                                    <div class="text-[10px] font-normal text-slate-400">計次 $120 / 日</div>
+                                </div>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 步驟 2：輸入或隨機產生車牌 -->
+                    <div>
+                        <div class="flex items-center justify-between mb-2">
+                            <label for="plateInput" class="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                                2. 車牌號碼 (修改車牌會自動清空上一張未結帳單)
+                            </label>
+                            <button type="button" onclick="generateRandomPlate()" class="text-xs text-cyan-400 hover:text-cyan-300 font-medium flex items-center gap-1">
+                                <i class="fa-solid fa-dice"></i>隨機產生台灣車牌
+                            </button>
+                        </div>
+                        <div class="flex gap-2">
+                            <div class="relative flex-1">
+                                <input 
+                                    id="plateInput" 
+                                    type="text" 
+                                    maxlength="10"
+                                    value="MBM-5678"
+                                    oninput="handlePlateInputChange(this.value)"
+                                    onblur="normalizePlateInputOnBlur()"
+                                    placeholder="例如 ABC-1234" 
+                                    class="w-full bg-slate-950 border-2 border-slate-700 focus:border-cyan-400 rounded-xl px-4 py-2.5 text-xl font-mono font-extrabold tracking-wider text-white uppercase focus:outline-none transition"
+                                >
+                                <span class="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">OCR</span>
+                            </div>
+                            <button type="button" onclick="generateRandomPlate()" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium text-sm transition shrink-0 flex items-center gap-1.5">
+                                <i class="fa-solid fa-shuffle text-cyan-400"></i>
+                                <span>隨機</span>
+                            </button>
+                        </div>
+                        <p id="plateValidationHint" class="text-[11px] text-slate-400 mt-1">
+                            支援台灣汽機車車牌格式（自動轉大寫與去空白，同車號不可重複進場）
+                        </p>
+                    </div>
+
+                    <!-- 步驟 3：時間模擬器 (專題報告展示 01:00 切點前後與多日神器) -->
+                    <div class="bg-slate-950/90 border border-indigo-500/30 rounded-xl p-3.5 space-y-3">
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center gap-1.5">
+                                <i class="fa-solid fa-clock-rotate-left text-indigo-400 text-sm"></i>
+                                <span class="text-xs font-bold text-indigo-300">專題展示：01:00 切點前後 & 多日情境測試器</span>
+                            </div>
+                            <button type="button" onclick="resetSimTimeToNow()" class="text-[11px] text-slate-400 hover:text-white underline">
+                                重置為當下時間
+                            </button>
+                        </div>
+
+                        <div>
+                            <label for="simTimeInput" class="block text-[11px] text-slate-400 mb-1">
+                                設定模擬「進場」或「出場」基準時間（修改後自動重算費用）：
+                            </label>
+                            <input 
+                                id="simTimeInput" 
+                                type="datetime-local" 
+                                onchange="onSimTimeManualChange()"
+                                oninput="onSimTimeManualChange()"
+                                class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-mono text-cyan-300 focus:outline-none focus:border-indigo-400"
+                            >
+                        </div>
+
+                        <!-- 01:00 切點前後與多日展示專用快捷按鈕 -->
+                        <div class="space-y-1.5">
+                            <div class="text-[11px] text-slate-400 flex items-center justify-between">
+                                <span>快速測試凌晨 01:00 邊界切點與跨多日情境：</span>
+                                <span id="targetVehicleHint" class="text-cyan-400 font-mono">以進場時間推算</span>
+                            </div>
+                            <div class="grid grid-cols-2 gap-1.5">
+                                <button type="button" onclick="setExitTo1AMScenario('BEFORE_0050')" class="px-2.5 py-2 rounded-lg bg-indigo-950/80 hover:bg-indigo-900 text-xs font-mono text-indigo-200 border border-indigo-500/30 transition text-left flex items-center justify-between">
+                                    <span>⏱️ 設為 00:50</span>
+                                    <span class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300">未跨切點</span>
+                                </button>
+                                <button type="button" onclick="setExitTo1AMScenario('EXACT_0100')" class="px-2.5 py-2 rounded-lg bg-emerald-950/80 hover:bg-emerald-900 text-xs font-mono text-emerald-200 border border-emerald-500/40 font-semibold transition text-left flex items-center justify-between">
+                                    <span>🎯 剛好 01:00</span>
+                                    <span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">邊界不加收</span>
+                                </button>
+                                <button type="button" onclick="setExitTo1AMScenario('AFTER_0105')" class="px-2.5 py-2 rounded-lg bg-rose-950/80 hover:bg-rose-900 text-xs font-mono text-rose-200 border border-rose-500/40 font-semibold transition text-left flex items-center justify-between">
+                                    <span>🌙 設為 01:05</span>
+                                    <span class="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300">跨切點加收</span>
+                                </button>
+                                <button type="button" onclick="setExitTo1AMScenario('MULTI_3DAYS')" class="px-2.5 py-2 rounded-lg bg-amber-950/80 hover:bg-amber-900 text-xs font-mono text-amber-200 border border-amber-500/40 font-semibold transition text-left flex items-center justify-between">
+                                    <span>📅 停放 3 天</span>
+                                    <span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">跨多日測試</span>
+                                </button>
+                            </div>
+                            <div class="grid grid-cols-4 gap-1.5 pt-1">
+                                <button type="button" onclick="addSimMinutes(30)" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-mono text-slate-200 border border-slate-700 transition">
+                                    +30 分鐘
+                                </button>
+                                <button type="button" onclick="addSimMinutes(60)" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-mono text-slate-200 border border-slate-700 transition">
+                                    +1 小時
+                                </button>
+                                <button type="button" onclick="addSimMinutes(180)" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-mono text-slate-200 border border-slate-700 transition">
+                                    +3 小時
+                                </button>
+                                <button type="button" onclick="setExitTo1AMScenario('ERROR_BEFORE_ENTRY')" class="px-2 py-1.5 rounded-lg bg-red-950/60 hover:bg-red-900/70 text-xs font-mono text-red-300 border border-red-500/30 transition" title="測試出場時間早於進場時間的防呆阻擋">
+                                    ⏪ 設為進場前
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 步驟 4：執行進場 / 出場辨識按鈕 -->
+                    <div class="grid grid-cols-2 gap-3 pt-1">
+                        <button type="button" onclick="simulateEntry()" class="py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-sm shadow-lg shadow-emerald-600/20 flex items-center justify-center gap-2 transition transform active:scale-95">
+                            <i class="fa-solid fa-right-to-bracket"></i>
+                            <span>模擬進場辨識</span>
+                        </button>
+                        <button type="button" onclick="simulateExitLookup()" class="py-3 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-slate-950 font-extrabold text-sm shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2 transition transform active:scale-95">
+                            <i class="fa-solid fa-calculator"></i>
+                            <span>模擬出場結算</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 出場計費明細與繳費開門核銷卡 -->
+                <div id="billingResultCard" class="bg-slate-900 border-2 border-amber-500/50 rounded-2xl p-5 shadow-2xl space-y-4">
+                    <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                        <div class="flex items-center gap-2">
+                            <span class="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center">
+                                <i class="fa-solid fa-receipt"></i>
+                            </span>
+                            <div>
+                                <h3 class="font-bold text-white text-sm">出場計費與跨日結算明細</h3>
+                                <p class="text-[11px] text-slate-400">01:00 整出場僅算前段 • 超過 01:00 才加算下一段</p>
+                            </div>
+                        </div>
+                        <span id="billStatusTag" class="px-2.5 py-0.5 text-xs font-mono font-bold rounded-full bg-slate-800 text-slate-400">
+                            尚未選取出場車輛
+                        </span>
+                    </div>
+
+                    <!-- 預設提示或計費內容 -->
+                    <div id="billingEmptyHint" class="py-6 text-center text-slate-400 text-xs space-y-2">
+                        <i class="fa-solid fa-hand-pointer text-2xl text-slate-600"></i>
+                        <p id="billingEmptyText">請輸入在場內車牌並點擊「模擬出場結算」，<br>或直接點擊下方「目前場內車輛清單」的 <span class="text-amber-400 font-semibold">[模擬出場]</span> 按鈕。</p>
+                    </div>
+
+                    <!-- 出場時間早於進場時間的紅色防呆錯誤提示盒 -->
+                    <div id="billingTimeErrorBox" class="hidden p-4 rounded-xl bg-red-950/90 border-2 border-red-500 text-red-200 text-xs space-y-2 shadow-lg">
+                        <div class="flex items-center gap-2 font-bold text-sm text-red-400">
+                            <i class="fa-solid fa-triangle-exclamation text-base"></i>
+                            <span>出場時間不可早於進場時間！</span>
+                        </div>
+                        <p id="billingTimeErrorDetail" class="font-mono text-[11px] text-red-300 leading-relaxed"></p>
+                        <div class="pt-1 flex items-center gap-2">
+                            <button type="button" onclick="fixInvalidExitTimeTo1HourAfterEntry()" class="px-3 py-1.5 rounded-lg bg-red-500 hover:bg-red-400 text-slate-950 font-bold text-xs transition">
+                                <i class="fa-solid fa-wand-magic-sparkles mr-1"></i>一鍵修正為進場後 1 小時
+                            </button>
+                            <span class="text-[11px] text-red-300/80">或使用上方時間模擬器重新調整</span>
+                        </div>
+                    </div>
+
+                    <!-- 詳細帳單資訊 (計算後顯示) -->
+                    <div id="billingDetailsContent" class="hidden space-y-3 text-xs">
+                        <div class="grid grid-cols-2 gap-2 bg-slate-950 p-3 rounded-xl border border-slate-800">
+                            <div>
+                                <span class="text-slate-400 block">辨識車牌與車種</span>
+                                <span id="billPlateAndType" class="text-base font-mono font-extrabold text-white">MBM-5678 (機車)</span>
+                            </div>
+                            <div class="text-right">
+                                <span class="text-slate-400 block">計費週期段數 (01:00切點)</span>
+                                <span id="billCrossCount" class="text-sm font-mono font-bold text-rose-400">共 1 段 (未跨切點)</span>
+                            </div>
+                            <div>
+                                <span class="text-slate-400 block">進場時間</span>
+                                <span id="billEntryTime" class="font-mono text-slate-200">2026-11-05 18:30</span>
+                            </div>
+                            <div class="text-right">
+                                <span class="text-slate-400 block">出場時間</span>
+                                <span id="billExitTime" class="font-mono text-cyan-300">2026-11-05 21:56</span>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center justify-between px-1">
+                            <span class="text-slate-400">總停車停留時間：</span>
+                            <span id="billTotalDuration" class="font-mono font-bold text-slate-200">3 小時 26 分鐘</span>
+                        </div>
+
+                        <!-- 分段計費明細列表 -->
+                        <div class="space-y-1.5">
+                            <div class="text-slate-400 font-semibold flex items-center justify-between">
+                                <span>分段計費公式拆解 (以凌晨 01:00 切算)：</span>
+                                <span id="billBoundaryNote" class="text-[10px] font-mono text-emerald-400"></span>
+                            </div>
+                            <div id="billSegmentsList" class="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                                <!-- 動態注入每個週期明細 -->
+                            </div>
+                        </div>
+
+                        <!-- 應繳總額與繳費放行按鈕 -->
+                        <div class="pt-2 border-t border-slate-800 flex items-center justify-between gap-4">
+                            <div>
+                                <span class="text-xs text-slate-400 block">應繳總金額</span>
+                                <div class="text-2xl font-mono font-extrabold text-amber-400">
+                                    NT$ <span id="billFinalFee">30</span>
+                                </div>
+                            </div>
+                            <button type="button" id="confirmPayBtn" onclick="confirmPaymentAndOpenGate()" class="flex-1 py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 disabled:opacity-40 disabled:pointer-events-none text-slate-950 font-extrabold text-sm shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 transition transform active:scale-95">
+                                <i class="fa-solid fa-check-to-slot"></i>
+                                <span id="confirmPayBtnText">模擬繳費並開柵門放行</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </section>
+
+        <!-- 新增：車位即時平面圖（Real-time Parking Map） -->
+        <section id="parkingMapSection" class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400 text-lg">
+                        <i class="fa-solid fa-map-location-dot"></i>
+                    </div>
+                    <div>
+                        <h2 class="font-bold text-white text-base sm:text-lg">車位即時平面圖 (Real-time Parking Map)</h2>
+                        <p class="text-xs text-slate-400">點擊任意車位方格可查看詳細資訊 • 進出場與繳費自動分配與釋放車位</p>
+                    </div>
+                </div>
+
+                <!-- 顏色圖例 (Legend) -->
+                <div class="flex flex-wrap items-center gap-3 text-xs font-medium bg-slate-950/90 border border-slate-800 px-3.5 py-2 rounded-xl">
+                    <div class="flex items-center gap-1.5">
+                        <span class="w-3.5 h-3.5 rounded bg-emerald-500/30 border border-emerald-400 inline-block"></span>
+                        <span class="text-slate-300">空車位（可以停車）</span>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <span class="w-3.5 h-3.5 rounded bg-rose-500/35 border border-rose-400 inline-block"></span>
+                        <span class="text-slate-300">使用中（已停放車輛）</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 雙區域網格：汽車區 (C01~C30) 與 機車區 (M01~M50) -->
+            <div class="grid grid-cols-1 xl:grid-cols-12 gap-5">
+                <!-- 汽車停車區 (30格) -->
+                <div class="xl:col-span-5 bg-slate-950/70 border border-slate-800/90 rounded-2xl p-4 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center gap-2">
+                            <i class="fa-solid fa-car-side text-sky-400"></i>
+                            <h3 class="font-bold text-sm text-white">汽車停車區 (C01～C30)</h3>
+                        </div>
+                        <span id="mapCarAvailBadge" class="text-xs font-mono px-2.5 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                            剩餘 27 / 30 格
+                        </span>
+                    </div>
+                    <div id="carParkingGrid" class="grid grid-cols-5 sm:grid-cols-6 gap-2">
+                        <!-- 由 JS 動態產生 C01~C30 -->
+                    </div>
+                </div>
+
+                <!-- 機車停車區 (50格) -->
+                <div class="xl:col-span-7 bg-slate-950/70 border border-slate-800/90 rounded-2xl p-4 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center gap-2">
+                            <i class="fa-solid fa-motorcycle text-amber-400"></i>
+                            <h3 class="font-bold text-sm text-white">機車停車區 (M01～M50)</h3>
+                        </div>
+                        <span id="mapMotoAvailBadge" class="text-xs font-mono px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                            剩餘 47 / 50 格
+                        </span>
+                    </div>
+                    <div id="motoParkingGrid" class="grid grid-cols-5 sm:grid-cols-8 md:grid-cols-10 gap-2">
+                        <!-- 由 JS 動態產生 M01~M50 -->
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 下方雙列表：目前場內車輛清單 & 歷史進出收費紀錄表 -->
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            
+            <!-- 目前場內車輛清單 (佔 6 欄) -->
+            <div class="lg:col-span-6 bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl flex flex-col">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                    <div class="flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-cyan-400"></span>
+                        <h2 class="font-bold text-white">目前場內停放車輛清單</h2>
+                        <span id="activeListBadge" class="px-2 py-0.5 text-xs font-mono rounded-full bg-cyan-500/20 text-cyan-300">3 輛</span>
+                    </div>
+                    <span class="text-xs text-slate-400">點擊「模擬出場」可自動帶入測試</span>
+                </div>
+
+                <div class="overflow-x-auto flex-1">
+                    <table class="w-full text-left border-collapse text-xs sm:text-sm">
+                        <thead>
+                            <tr class="border-b border-slate-800 text-slate-400 text-xs">
+                                <th class="py-2.5 px-2">車位</th>
+                                <th class="py-2.5 px-2">車牌號碼</th>
+                                <th class="py-2.5 px-2">車種</th>
+                                <th class="py-2.5 px-2">進場時間</th>
+                                <th class="py-2.5 px-2">目前累積 / 預估費</th>
+                                <th class="py-2.5 px-2 text-right">快捷操作</th>
+                            </tr>
+                        </thead>
+                        <tbody id="activeVehiclesTableBody" class="divide-y divide-slate-800/70 font-mono">
+                            <!-- 由 JS 動態渲染 -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- 歷史進出與收費紀錄表 (佔 6 欄) -->
+            <div class="lg:col-span-6 bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl flex flex-col">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                    <div class="flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+                        <h2 class="font-bold text-white">歷史出場與收費明細紀錄</h2>
+                        <span id="historyListBadge" class="px-2 py-0.5 text-xs font-mono rounded-full bg-emerald-500/20 text-emerald-300">0 筆</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button onclick="exportHistoryCSV()" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-cyan-300 border border-slate-700 transition flex items-center gap-1">
+                            <i class="fa-solid fa-file-csv"></i>匯出 CSV
+                        </button>
+                        <button id="clearHistoryBtn" onclick="clearHistoryRecords()" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-rose-950 text-xs text-slate-400 hover:text-rose-300 border border-slate-700 transition">
+                            清除紀錄
+                        </button>
+                    </div>
+                </div>
+
+                <div class="overflow-x-auto flex-1">
+                    <table class="w-full text-left border-collapse text-xs sm:text-sm">
+                        <thead>
+                            <tr class="border-b border-slate-800 text-slate-400 text-xs">
+                                <th class="py-2.5 px-2">車牌 / 車種</th>
+                                <th class="py-2.5 px-2">進場 / 出場時間</th>
+                                <th class="py-2.5 px-2">停車時數 (跨01:00)</th>
+                                <th class="py-2.5 px-2 text-right">實收金額</th>
+                            </tr>
+                        </thead>
+                        <tbody id="historyVehiclesTableBody" class="divide-y divide-slate-800/70 font-mono">
+                            <!-- 由 JS 動態渲染 -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+        </section>
+    </main>
+
+    <!-- 計費規則說明 Modal -->
+    <div id="ruleModal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                <div class="flex items-center gap-2">
+                    <i class="fa-solid fa-book-open text-cyan-400"></i>
+                    <h3 class="text-lg font-bold text-white">停車場計費演算法與跨日規範</h3>
+                </div>
+                <button onclick="toggleRuleModal(false)" class="text-slate-400 hover:text-white">
+                    <i class="fa-solid fa-xmark text-xl"></i>
+                </button>
+            </div>
+
+            <div class="space-y-3 text-sm text-slate-300 leading-relaxed">
+                <div class="p-3.5 rounded-xl bg-indigo-950/50 border border-indigo-500/30">
+                    <div class="font-bold text-indigo-300 mb-1">
+                        <i class="fa-solid fa-clock mr-1"></i>每日結算切點：凌晨 01:00 (01:00 AM)
+                    </div>
+                    <p class="text-xs text-slate-300">
+                        本系統時間計至隔日<strong>上午 1 點整 (01:00:00)</strong> 為單一計費週期切算點。<br>
+                        • <strong>剛好 01:00 整出場</strong>：不跨越切點，僅收前一段費用！<br>
+                        • <strong>超過 01:00 出場（例如 01:01）</strong>：跨越切點，系統自動切分為「01:00 前」與「01:00 後」多段獨立週期分別計費並加總。
+                    </p>
+                </div>
+
+                <div class="p-3.5 rounded-xl bg-slate-950 border border-slate-800">
+                    <div class="font-bold text-amber-400 mb-1">
+                        <i class="fa-solid fa-motorcycle mr-1"></i>1. 機車 (Motorcycle) 計費標準
+                    </div>
+                    <ul class="list-disc list-inside text-xs space-y-1 text-slate-300">
+                        <li>每小時收費 <strong>10 元</strong>（未滿 1 小時以 1 小時計算）。</li>
+                        <li>同一計費週期（至隔日凌晨 01:00 止）<strong>當日最高收費上限 30 元</strong>。</li>
+                        <li>邊界範例：22:00 進場，隔日 <strong>01:00 整出場</strong>（剛好 3 小時，未超過 01:00）→ 僅收第 1 段 <strong>30 元</strong>。</li>
+                        <li>跨日範例：22:00 進場，隔日 <strong>01:05 出場</strong>（超過 01:00 切點 5 分鐘）：<br>
+                            • 第 1 段 (22:00~01:00，3小時)：30元（達當日上限 <strong>30 元</strong>）<br>
+                            • 第 2 段 (01:00~01:05，5分鐘)：未滿 1 小時以 1 小時計 → <strong>10 元</strong><br>
+                            • 總計應繳：30 + 10 = <strong>40 元</strong>。
+                        </li>
+                    </ul>
+                </div>
+
+                <div class="p-3.5 rounded-xl bg-slate-950 border border-slate-800">
+                    <div class="font-bold text-sky-400 mb-1">
+                        <i class="fa-solid fa-car-side mr-1"></i>2. 汽車 (Car) 計費標準
+                    </div>
+                    <ul class="list-disc list-inside text-xs space-y-1 text-slate-300">
+                        <li>採<strong>計次收費，每次 120 元</strong>。</li>
+                        <li>進場後至隔日凌晨 <strong>01:00 整（含）以前</strong>出場，皆算同一次 <strong>120 元</strong>。</li>
+                        <li>若停放超過凌晨 01:00（例如 01:01 出場或停放多日），每進入一個新計費週期即累加一次 <strong>120 元</strong>。</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="pt-2 text-right">
+                <button onclick="toggleRuleModal(false)" class="px-5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-sm transition">
+                    了解，開始操作
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 車位詳細資訊 Modal -->
+    <div id="spotDetailModal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target === this) closeSpotDetailModal()">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                <div class="flex items-center gap-2.5">
+                    <div id="spotModalIconBox" class="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center font-mono font-extrabold text-sm border border-emerald-500/40">
+                        C01
+                    </div>
+                    <div>
+                        <h3 id="spotModalTitle" class="text-base font-bold text-white">車位詳細資訊</h3>
+                        <p id="spotModalSubtitle" class="text-xs text-slate-400">汽車停車區 • 即時狀態</p>
+                    </div>
+                </div>
+                <button onclick="closeSpotDetailModal()" class="text-slate-400 hover:text-white transition">
+                    <i class="fa-solid fa-xmark text-xl"></i>
+                </button>
+            </div>
+
+            <div id="spotModalBody" class="space-y-3 text-sm">
+                <!-- 由 JS 動態填入 -->
+            </div>
+
+            <div id="spotModalFooter" class="pt-2 flex items-center justify-end gap-2">
+                <button onclick="closeSpotDetailModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-xs transition">
+                    關閉視窗
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 右下角浮動通知容器 (取代原生 alert) -->
+    <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none"></div>
+
+    <!-- 系統核心 JavaScript -->
+    <script>
+        /********************************************************************
+         * 1. 全域狀態、LocalStorage 鍵值與初始預設資料
+         ********************************************************************/
+        const MAX_CAR_SPACES = 30;
+        const MAX_MOTO_SPACES = 50;
+        const STORAGE_KEY_ACTIVE = 'SMART_PARKING_ACTIVE_V2';
+        const STORAGE_KEY_HISTORY = 'SMART_PARKING_HISTORY_V2';
+        const STORAGE_KEY_SPOTS = 'SMART_PARKING_SPOTS_V2';
+
+        let currentVehicleType = 'MOTO'; // 'MOTO' | 'CAR'
+        let currentCamChannel = 'ENTRY'; // 'ENTRY' | 'EXIT'
+        let isGateOpen = false;
+        let gateAutoCloseTimer = null;
+        let gateCountdownInterval = null;
+        let isSoundEnabled = true;
+        let isSimTimeLocked = false; // 若使用者手動調整了時間模擬器，則不再每秒被真實時鐘覆蓋
+        let activeWebcamStream = null;
+        let isLiveWebcamMode = false; // 標記目前是否處於 Webcam 預覽模式 (含無實體鏡頭時的展示切換)
+        let pendingCheckoutCalc = null; // 儲存當前計算完畢等待繳費放行的出場資料
+        let selectedCheckoutPlate = null; // 目前鎖定正在試算出場的車牌
+        let isProcessingPayment = false; // 防止連按繳費重複扣款的鎖定旗標
+        // 場內停放中車輛清單 & 歷史已出場紀錄清單 & 車位狀態清單
+        let activeVehicles = [];
+        let historyRecords = [];
+        let parkingSpots = []; // 每個元素: { id: 'C01', type: 'CAR'|'MOTO', status: 'available'|'occupied', plate: null }
+        let lastHighlightedSpotId = null;
+
+        // 觸發輸入框搖晃防呆動畫
+        function triggerInputShake() {
+            const input = document.getElementById('plateInput');
+            if (!input) return;
+            input.classList.remove('shake-error');
+            void input.offsetWidth; // trigger reflow
+            input.classList.add('shake-error');
+            setTimeout(() => input.classList.remove('shake-error'), 450);
+        }
+
+        /********************************************************************
+         * 2. 時間格式化、車牌正規化與 LocalStorage 持久化輔助函式
+         ********************************************************************/
+        function padZero(num) {
+            return String(num).padStart(2, '0');
+        }
+
+        // 將任意時間物件正規化到「分鐘」精度 (秒與毫秒歸零)，確保 datetime-local 輸入與 01:00 切點比較完全一致
+        function normalizeToMinute(dateInput) {
+            const d = new Date(dateInput);
+            d.setSeconds(0, 0);
+            return d;
+        }
+
+        // 轉為 YYYY-MM-DD HH:mm
+        function formatDateTime(dateObj) {
+            const d = new Date(dateObj);
+            const y = d.getFullYear();
+            const m = padZero(d.getMonth() + 1);
+            const day = padZero(d.getDate());
+            const hr = padZero(d.getHours());
+            const min = padZero(d.getMinutes());
+            return `${y}-${m}-${day} ${hr}:${min}`;
+        }
+
+        // 轉為 YYYY-MM-DD HH:mm:ss
+        function formatDateTimeSec(dateObj) {
+            const d = new Date(dateObj);
+            return `${formatDateTime(d)}:${padZero(d.getSeconds())}`;
+        }
+
+        // 轉為 datetime-local input 所需格式 YYYY-MM-DDTHH:mm
+        function toDatetimeLocalValue(dateObj) {
+            const d = new Date(dateObj);
+            const y = d.getFullYear();
+            const m = padZero(d.getMonth() + 1);
+            const day = padZero(d.getDate());
+            const hr = padZero(d.getHours());
+            const min = padZero(d.getMinutes());
+            return `${y}-${m}-${day}T${hr}:${min}`;
+        }
+
+        // 取得目前模擬器設定的時間物件 (精確至分鐘)
+        function getSimulatedTime() {
+            const inputVal = document.getElementById('simTimeInput').value;
+            if (inputVal) {
+                const parsed = new Date(inputVal);
+                if (!isNaN(parsed.getTime())) {
+                    return normalizeToMinute(parsed);
+                }
+            }
+            return normalizeToMinute(new Date());
+        }
+
+        // 車牌正規化：轉大寫、移除空白與非法字元，若為純英數如 ABC1234 自動補連字號為 ABC-1234
+        function normalizePlateString(raw) {
+            let cleaned = String(raw || '').toUpperCase().replace(/[^A-Z0-9-]/g, '');
+            // 移除多餘連字號
+            cleaned = cleaned.replace(/-+/g, '-').replace(/^-|-$/g, '');
+            // 若無連字號且符合前2~3碼英數+後3~4碼英數，自動補 '-'
+            if (!cleaned.includes('-') && /^[A-Z0-9]{5,7}$/.test(cleaned)) {
+                const headLen = cleaned.length === 7 ? 3 : (cleaned.length === 6 ? 3 : 2);
+                cleaned = cleaned.slice(0, headLen) + '-' + cleaned.slice(headLen);
+            }
+            return cleaned;
+        }
+
+        function isValidPlateFormat(plate) {
+            // 允許 2~4 碼英數 + '-' + 2~4 碼英數，或總長 4~9 碼含至少一字母與一數字
+            return /^[A-Z0-9]{2,4}-[A-Z0-9]{2,4}$/.test(plate) || (/^[A-Z0-9-]{4,9}$/.test(plate) && /[A-Z]/.test(plate) && /[0-9]/.test(plate));
+        }
+
+        // 儲存至 localStorage
+        function saveStateToStorage() {
+            try {
+                localStorage.setItem(STORAGE_KEY_ACTIVE, JSON.stringify(activeVehicles));
+                localStorage.setItem(STORAGE_KEY_HISTORY, JSON.stringify(historyRecords));
+                localStorage.setItem(STORAGE_KEY_SPOTS, JSON.stringify(parkingSpots));
+            } catch (e) {
+                console.warn('LocalStorage 儲存失敗:', e);
+            }
+        }
+
+        // 從 localStorage 讀取
+        function loadStateFromStorage() {
+            try {
+                const savedActive = localStorage.getItem(STORAGE_KEY_ACTIVE);
+                const savedHistory = localStorage.getItem(STORAGE_KEY_HISTORY);
+                const savedSpots = localStorage.getItem(STORAGE_KEY_SPOTS);
+                if (savedActive !== null && savedHistory !== null) {
+                    activeVehicles = JSON.parse(savedActive);
+                    historyRecords = JSON.parse(savedHistory);
+                    if (savedSpots !== null) {
+                        parkingSpots = JSON.parse(savedSpots);
+                    } else {
+                        initializeParkingSpots();
+                        syncParkingSpotsWithActiveVehicles();
+                    }
+                    return true;
+                }
+            } catch (e) {
+                console.warn('LocalStorage 讀取失敗:', e);
+            }
+            return false;
+        }
+
+        /********************************************************************
+         * 2.5 車位即時平面圖資料初始化與狀態同步工具
+         ********************************************************************/
+        function initializeParkingSpots() {
+            parkingSpots = [];
+            for (let i = 1; i <= MAX_CAR_SPACES; i++) {
+                parkingSpots.push({
+                    id: `C${padZero(i)}`,
+                    type: 'CAR',
+                    status: 'available',
+                    plate: null
+                });
+            }
+            for (let i = 1; i <= MAX_MOTO_SPACES; i++) {
+                parkingSpots.push({
+                    id: `M${padZero(i)}`,
+                    type: 'MOTO',
+                    status: 'available',
+                    plate: null
+                });
+            }
+        }
+
+        // 依車種自動尋找第一個空車位
+        function findFirstAvailableSpot(vehicleType) {
+            return parkingSpots.find(s => s.type === vehicleType && s.status === 'available') || null;
+        }
+
+        // 釋放指定車位
+        function releaseParkingSpot(spotId) {
+            if (!spotId) return;
+            const spot = parkingSpots.find(s => s.id === spotId);
+            if (spot) {
+                spot.status = 'available';
+                spot.plate = null;
+            }
+        }
+
+        // 確保 activeVehicles 與 parkingSpots 狀態完全一致 (防範舊資料缺少 spotId)
+        function syncParkingSpotsWithActiveVehicles() {
+            // 先將原本 occupied 的車位重置，再依場內車輛清單重新對齊
+            parkingSpots.forEach(s => {
+                if (s.status !== 'available' || s.plate !== null) {
+                    s.status = 'available';
+                    s.plate = null;
+                }
+            });
+            activeVehicles.forEach(v => {
+                let spot = v.spotId ? parkingSpots.find(s => s.id === v.spotId && s.type === v.type) : null;
+                if (!spot || spot.status === 'occupied') {
+                    spot = findFirstAvailableSpot(v.type);
+                }
+                if (spot) {
+                    spot.status = 'occupied';
+                    spot.plate = v.plate;
+                    v.spotId = spot.id;
+                }
+            });
+        }
+
+        // 高亮並捲動至指定車位
+        function highlightSpotOnMap(spotId) {
+            if (!spotId) return;
+            const el = document.getElementById(`spot-btn-${spotId}`);
+            if (!el) return;
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            el.classList.remove('spot-pulse');
+            void el.offsetWidth;
+            el.classList.add('spot-pulse');
+            setTimeout(() => el.classList.remove('spot-pulse'), 1800);
+        }
+
+        /********************************************************************
+         * 3. 核心計費演算法（以隔日凌晨 01:00:00.000 為跨日切算點）
+         * 關鍵邊界：
+         *  - 剛好 01:00 出場 (exitTime <= next1AM)：不跨越切點，僅計算前一段費用！
+         *  - 超過 01:00 出場 (exitTime > next1AM)：跨越切點，進入下一段累加計算！
+         *  - 出場時間早於進場時間 (exitTime < entryTime)：回傳 isValid: false 觸發防呆錯誤！
+         ********************************************************************/
+        function getNext1AMBoundary(fromDate) {
+            const boundary = new Date(fromDate);
+            boundary.setHours(1, 0, 0, 0);
+            // 若起始時間已經 >= 當日 01:00:00.000，則下一個切點為隔天 01:00:00.000
+            if (fromDate.getTime() >= boundary.getTime()) {
+                boundary.setDate(boundary.getDate() + 1);
+            }
+            return boundary;
+        }
+
+        function calculateParkingFee(vehicleType, entryTimeInput, exitTimeInput) {
+            const entryTime = normalizeToMinute(entryTimeInput);
+            const exitTime = normalizeToMinute(exitTimeInput);
+
+            // 防呆檢查：若出場時間早於進場時間，回傳錯誤狀態，絕不偷偷竄改時間結帳
+            if (exitTime.getTime() < entryTime.getTime()) {
+                return {
+                    isValid: false,
+                    errorReason: 'EXIT_BEFORE_ENTRY',
+                    vehicleType,
+                    entryTime,
+                    exitTime
+                };
+            }
+
+            const totalMs = exitTime.getTime() - entryTime.getTime();
+            const rawMinutes = Math.round(totalMs / 60000);
+            const totalHoursFloor = Math.floor(rawMinutes / 60);
+            const remainMinutes = rawMinutes % 60;
+
+            let segments = [];
+            let cursor = new Date(entryTime);
+            let totalFee = 0;
+            let cross1AMCount = 0;
+            let segmentIndex = 1;
+            let endedExactlyAt1AM = false;
+
+            // 若進出場同分同秒 (0 分鐘)，仍算 1 個基本計費段 (以 1 小時計)
+            do {
+                const next1AM = getNext1AMBoundary(cursor);
+                // 關鍵判斷：嚴格大於 next1AM 才算跨過 01:00 切點！若剛好等於 01:00，segEnd = exitTime，迴圈結束不切下一段
+                const crossedBoundary = exitTime.getTime() > next1AM.getTime();
+                const isExact1AMEnd = exitTime.getTime() === next1AM.getTime();
+                if (isExact1AMEnd) {
+                    endedExactlyAt1AM = true;
+                }
+
+                const segEnd = crossedBoundary ? new Date(next1AM) : new Date(exitTime);
+                if (crossedBoundary) {
+                    cross1AMCount++;
+                }
+
+                const segMinutes = Math.max(1, Math.round((segEnd.getTime() - cursor.getTime()) / 60000));
+                const segHoursCeil = Math.max(1, Math.ceil(segMinutes / 60));
+
+                let segFee = 0;
+                let formulaNote = '';
+
+                if (vehicleType === 'MOTO') {
+                    const rawFee = segHoursCeil * 10;
+                    segFee = Math.min(30, rawFee);
+                    if (rawFee > 30) {
+                        formulaNote = `停 ${segHoursCeil} 小時 (原 $${rawFee}) → 當日上限 $30`;
+                    } else {
+                        formulaNote = `停 ${segHoursCeil} 小時 × $10 = $${segFee}`;
+                    }
+                } else {
+                    // 汽車單一計費週期計次 120 元
+                    segFee = 120;
+                    formulaNote = `計次收費 $120 (單一 01:00 週期)`;
+                }
+
+                totalFee += segFee;
+                segments.push({
+                    index: segmentIndex++,
+                    start: new Date(cursor),
+                    end: new Date(segEnd),
+                    minutes: segMinutes,
+                    hoursCeil: segHoursCeil,
+                    fee: segFee,
+                    formulaNote: formulaNote,
+                    crossed1AMAfterThis: crossedBoundary,
+                    isExact1AMEnd: isExact1AMEnd
+                });
+
+                cursor = new Date(segEnd);
+            } while (cursor.getTime() < exitTime.getTime());
+
+            return {
+                isValid: true,
+                vehicleType,
+                entryTime,
+                exitTime,
+                totalMinutes: rawMinutes,
+                durationText: rawMinutes === 0 ? '0 小時 0 分鐘 (未滿1小時以1小時計)' : `${totalHoursFloor} 小時 ${remainMinutes} 分鐘`,
+                cross1AMCount,
+                endedExactlyAt1AM,
+                segments,
+                totalFee
+            };
+        }
+
+        /********************************************************************
+         * 4. 音效合成器 (Web Audio API) 與 Toast 通知
+         ********************************************************************/
+        function playSoundEffect(type) {
+            if (!isSoundEnabled) return;
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const now = ctx.currentTime;
+
+                if (type === 'SCAN') {
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(880, now);
+                    osc.frequency.setValueAtTime(1320, now + 0.08);
+                    gain.gain.setValueAtTime(0.12, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.start(now);
+                    osc.stop(now + 0.22);
+                } else if (type === 'GATE_OPEN') {
+                    [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+                        const osc = ctx.createOscillator();
+                        const gain = ctx.createGain();
+                        osc.type = 'triangle';
+                        osc.frequency.setValueAtTime(freq, now + idx * 0.07);
+                        gain.gain.setValueAtTime(0.12, now + idx * 0.07);
+                        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.07 + 0.25);
+                        osc.connect(gain);
+                        gain.connect(ctx.destination);
+                        osc.start(now + idx * 0.07);
+                        osc.stop(now + idx * 0.07 + 0.25);
+                    });
+                } else if (type === 'WARNING') {
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(240, now);
+                    gain.gain.setValueAtTime(0.12, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.start(now);
+                    osc.stop(now + 0.3);
+                }
+            } catch (e) {}
+        }
+
+        function toggleSound() {
+            isSoundEnabled = !isSoundEnabled;
+            const icon = document.getElementById('soundIcon');
+            const btn = document.getElementById('soundToggleBtn');
+            if (isSoundEnabled) {
+                icon.className = 'fa-solid fa-volume-high text-cyan-400';
+                btn.querySelector('span').textContent = '音效開啟';
+                showToast('已開啟系統音效提示', 'info');
+            } else {
+                icon.className = 'fa-solid fa-volume-xmark text-slate-500';
+                btn.querySelector('span').textContent = '音效靜音';
+            }
+        }
+
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toastContainer');
+            const toast = document.createElement('div');
+            
+            let borderColor = 'border-emerald-500/50';
+            let iconHtml = '<i class="fa-solid fa-circle-check text-emerald-400 text-lg"></i>';
+            if (type === 'warning') {
+                borderColor = 'border-amber-500/50';
+                iconHtml = '<i class="fa-solid fa-triangle-exclamation text-amber-400 text-lg"></i>';
+            } else if (type === 'error') {
+                borderColor = 'border-red-500/70';
+                iconHtml = '<i class="fa-solid fa-circle-xmark text-red-400 text-lg"></i>';
+            } else if (type === 'info') {
+                borderColor = 'border-cyan-500/50';
+                iconHtml = '<i class="fa-solid fa-circle-info text-cyan-400 text-lg"></i>';
+            }
+
+            toast.className = `pointer-events-auto bg-slate-900/95 backdrop-blur-md border-2 ${borderColor} rounded-xl p-3.5 shadow-2xl flex items-center gap-3 transform transition-all duration-300 translate-y-2 opacity-0`;
+            toast.innerHTML = `
+                ${iconHtml}
+                <div class="text-xs sm:text-sm font-medium text-slate-100 flex-1">${message}</div>
+            `;
+
+            container.appendChild(toast);
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3800);
+        }
+
+        /********************************************************************
+         * 5. 動態柵欄 (Barrier Gate) 與號誌控制
+         ********************************************************************/
+        function openGateWithAutoClose(ledMessage = '車牌辨識成功 請通行') {
+            const arm = document.getElementById('barrierArm');
+            const lightRed = document.getElementById('lightRed');
+            const lightGreen = document.getElementById('lightGreen');
+            const stateText = document.getElementById('gateStateText');
+            const ledBoard = document.getElementById('ledBoardText');
+            const axisDot = document.getElementById('pillarAxisDot');
+            const timerBadge = document.getElementById('gateTimerBadge');
+
+            isGateOpen = true;
+            arm.classList.add('open');
+
+            lightRed.className = 'w-5 h-5 rounded-full bg-red-950 border border-red-800 transition-all duration-300';
+            lightGreen.className = 'w-5 h-5 rounded-full bg-emerald-400 shadow-[0_0_15px_#34d399] transition-all duration-300';
+            axisDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400';
+
+            stateText.textContent = '柵欄升起 (綠燈通行)';
+            stateText.className = 'ml-1.5 text-xs font-bold text-emerald-400';
+            ledBoard.textContent = ledMessage;
+
+            playSoundEffect('GATE_OPEN');
+
+            if (gateAutoCloseTimer) clearTimeout(gateAutoCloseTimer);
+            if (gateCountdownInterval) clearInterval(gateCountdownInterval);
+
+            let secondsLeft = 4;
+            timerBadge.classList.remove('hidden');
+            timerBadge.textContent = `通行倒數: ${secondsLeft}s`;
+
+            gateCountdownInterval = setInterval(() => {
+                secondsLeft--;
+                if (secondsLeft > 0) {
+                    timerBadge.textContent = `通行倒數: ${secondsLeft}s`;
+                } else {
+                    clearInterval(gateCountdownInterval);
+                }
+            }, 1000);
+
+            gateAutoCloseTimer = setTimeout(() => {
+                closeGate();
+            }, 4200);
+        }
+
+        function closeGate() {
+            const arm = document.getElementById('barrierArm');
+            const lightRed = document.getElementById('lightRed');
+            const lightGreen = document.getElementById('lightGreen');
+            const stateText = document.getElementById('gateStateText');
+            const ledBoard = document.getElementById('ledBoardText');
+            const axisDot = document.getElementById('pillarAxisDot');
+            const timerBadge = document.getElementById('gateTimerBadge');
+
+            isGateOpen = false;
+            arm.classList.remove('open');
+
+            lightRed.className = 'w-5 h-5 rounded-full bg-red-500 shadow-[0_0_15px_#ef4444] transition-all duration-300';
+            lightGreen.className = 'w-5 h-5 rounded-full bg-emerald-950 border border-emerald-800 transition-all duration-300';
+            axisDot.className = 'w-2.5 h-2.5 rounded-full bg-red-500';
+
+            stateText.textContent = '柵欄關閉 (禁止通行)';
+            stateText.className = 'ml-1.5 text-xs font-bold text-red-400';
+            ledBoard.textContent = '歡迎光臨智慧停車場 請減速進行車牌辨識';
+            timerBadge.classList.add('hidden');
+
+            if (gateAutoCloseTimer) clearTimeout(gateAutoCloseTimer);
+            if (gateCountdownInterval) clearInterval(gateCountdownInterval);
+        }
+
+        function manualToggleGate() {
+            if (isGateOpen) {
+                closeGate();
+                showToast('已手動降下電動柵欄', 'info');
+            } else {
+                openGateWithAutoClose('手動開啟柵欄測試 請注意安全');
+                showToast('已手動升起電動柵欄 (4秒後自動降下)', 'info');
+            }
+        }
+
+        /********************************************************************
+         * 6. Webcam 視角與真實攝影機切換 (明確區分模擬車牌 vs 真實 Webcam)
+         ********************************************************************/
+        function switchCamChannel(channel) {
+            currentCamChannel = channel;
+            const tabEntry = document.getElementById('camTabEntry');
+            const tabExit = document.getElementById('camTabExit');
+            const label = document.getElementById('camChannelLabel');
+
+            if (channel === 'ENTRY') {
+                tabEntry.className = 'px-2.5 py-1 rounded-md bg-cyan-500/20 text-cyan-300 font-medium transition';
+                tabExit.className = 'px-2.5 py-1 rounded-md text-slate-400 hover:text-slate-200 transition';
+                label.textContent = 'CH-01 進場車道鏡頭';
+            } else {
+                tabExit.className = 'px-2.5 py-1 rounded-md bg-amber-500/20 text-amber-300 font-medium transition';
+                tabEntry.className = 'px-2.5 py-1 rounded-md text-slate-400 hover:text-slate-200 transition';
+                label.textContent = 'CH-02 出場車道鏡頭';
+            }
+        }
+
+        async function toggleRealWebcam() {
+            const videoEl = document.getElementById('webcamVideo');
+            const fallbackCanvas = document.getElementById('fallbackLiveCamCanvas');
+            const simView = document.getElementById('simulatedLaneView');
+            const liveNotice = document.getElementById('liveWebcamOverlayNotice');
+            const modeBadge = document.getElementById('camModeSourceBadge');
+            const btnText = document.getElementById('realWebcamBtnText');
+            const btnEl = document.getElementById('realWebcamBtn');
+
+            if (isLiveWebcamMode) {
+                // 關閉真實鏡頭 / 預覽模式，切回模擬車牌模式
+                if (activeWebcamStream) {
+                    activeWebcamStream.getTracks().forEach(track => track.stop());
+                    activeWebcamStream = null;
+                }
+                isLiveWebcamMode = false;
+                videoEl.srcObject = null;
+                videoEl.classList.add('hidden');
+                fallbackCanvas.classList.add('hidden');
+                simView.classList.remove('hidden'); // 恢復顯示模擬車牌與模擬信心度
+                liveNotice.classList.add('hidden');
+
+                modeBadge.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-mono font-extrabold bg-amber-500/20 text-amber-300 border border-amber-500/50 shadow-sm';
+                modeBadge.innerHTML = '<i class="fa-solid fa-flask"></i> 🧪 模擬車牌辨識模式 (SIMULATION)';
+                btnEl.className = 'px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-xs font-bold text-emerald-300 border border-emerald-500/40 transition flex items-center gap-1.5';
+                btnText.textContent = '開啟真實 Webcam';
+                showToast('已切換回「🧪 模擬車牌辨識模式」', 'info');
+                return;
+            }
+
+            // 進入 Webcam 預覽模式：隱藏模擬車牌與固定 99.4% 信心度
+            isLiveWebcamMode = true;
+            simView.classList.add('hidden');
+            liveNotice.classList.remove('hidden');
+            modeBadge.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-mono font-extrabold bg-emerald-500/25 text-emerald-300 border border-emerald-400 shadow-sm';
+            modeBadge.innerHTML = '<span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></span> 📹 真實 Webcam 預覽模式 (LIVE CAM)';
+            btnEl.className = 'px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-xs font-bold text-amber-300 border border-amber-500/40 transition flex items-center gap-1.5';
+            btnText.textContent = '切回模擬車牌模式';
+
+            if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+                try {
+                    const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+                    activeWebcamStream = stream;
+                    videoEl.srcObject = stream;
+                    videoEl.classList.remove('hidden');
+                    fallbackCanvas.classList.add('hidden');
+                    showToast('已開啟真實 Webcam 鏡頭預覽畫面', 'success');
+                    return;
+                } catch (err) {
+                    // 若展示電腦未插鏡頭或未授權，啟用純淨 Webcam 預覽畫布
+                }
+            }
+
+            videoEl.classList.add('hidden');
+            fallbackCanvas.classList.remove('hidden');
+            showToast('已切換至 Webcam 即時預覽模式', 'info');
+        }
+
+        /********************************************************************
+         * 7. 清空帳單明細防呆 (換車牌、查無車時立即清空上一張帳單)
+         ********************************************************************/
+        function clearBillingCardState(reasonText = null) {
+            pendingCheckoutCalc = null;
+            selectedCheckoutPlate = null;
+            isProcessingPayment = false;
+
+            document.getElementById('billingDetailsContent').classList.add('hidden');
+            document.getElementById('billingTimeErrorBox').classList.add('hidden');
+            document.getElementById('billingEmptyHint').classList.remove('hidden');
+
+            const emptyTextEl = document.getElementById('billingEmptyText');
+            if (reasonText) {
+                emptyTextEl.innerHTML = `<span class="text-amber-300 font-semibold">${reasonText}</span><br>請點擊「模擬出場結算」或由下方場內清單點選車輛。`;
+            } else {
+                emptyTextEl.innerHTML = `請輸入在場內車牌並點擊「模擬出場結算」，<br>或直接點擊下方「目前場內車輛清單」的 <span class="text-amber-400 font-semibold">[模擬出場]</span> 按鈕。`;
+            }
+
+            const statusTag = document.getElementById('billStatusTag');
+            statusTag.textContent = '尚未選取出場車輛';
+            statusTag.className = 'px-2.5 py-0.5 text-xs font-mono font-bold rounded-full bg-slate-800 text-slate-400';
+
+            const payBtn = document.getElementById('confirmPayBtn');
+            if (payBtn) payBtn.disabled = true;
+            document.getElementById('targetVehicleHint').textContent = '以進場時間推算';
+        }
+
+        /********************************************************************
+         * 8. 車種選擇、車牌輸入檢查與時間模擬器操作
+         ********************************************************************/
+        function selectVehicleType(type) {
+            currentVehicleType = type;
+            const btnMoto = document.getElementById('btnTypeMoto');
+            const btnCar = document.getElementById('btnTypeCar');
+            const previewIcon = document.getElementById('previewVehicleIcon');
+            const previewLabel = document.getElementById('previewVehicleTypeLabel');
+
+            if (type === 'MOTO') {
+                btnMoto.className = 'p-3 rounded-xl border-2 border-amber-500 bg-amber-500/15 text-amber-300 flex items-center justify-center gap-2.5 font-bold transition';
+                btnCar.className = 'p-3 rounded-xl border-2 border-slate-800 bg-slate-950/60 text-slate-400 hover:text-slate-200 flex items-center justify-center gap-2.5 font-bold transition';
+                previewIcon.className = 'fa-solid fa-motorcycle text-amber-400';
+                previewLabel.textContent = '機車 (Motorcycle) 進入感應區';
+            } else {
+                btnCar.className = 'p-3 rounded-xl border-2 border-sky-500 bg-sky-500/15 text-sky-300 flex items-center justify-center gap-2.5 font-bold transition';
+                btnMoto.className = 'p-3 rounded-xl border-2 border-slate-800 bg-slate-950/60 text-slate-400 hover:text-slate-200 flex items-center justify-center gap-2.5 font-bold transition';
+                previewIcon.className = 'fa-solid fa-car-side text-sky-400';
+                previewLabel.textContent = '汽車 (Car) 進入感應區';
+            }
+        }
+
+        // 當車牌輸入框變動時：即時轉大寫並清除上一張未結帳單，避免拿舊帳單結錯車
+        function handlePlateInputChange(val) {
+            const clean = val.toUpperCase().replace(/[^A-Z0-9-]/g, '');
+            document.getElementById('plateInput').value = clean;
+            document.getElementById('camPlatePreview').textContent = clean || '---';
+
+            if (selectedCheckoutPlate && clean !== selectedCheckoutPlate) {
+                clearBillingCardState(`車牌已變更為 [${clean || '空'}]，已自動清除上一張帳單`);
+            }
+        }
+
+        function normalizePlateInputOnBlur() {
+            const input = document.getElementById('plateInput');
+            const normalized = normalizePlateString(input.value);
+            input.value = normalized;
+            document.getElementById('camPlatePreview').textContent = normalized || '---';
+        }
+
+        function generateRandomPlate() {
+            const motoPrefixes = ['MBM', 'MCN', 'NAA', 'NBB', 'KJA', 'LAA', 'EAK', 'MKK'];
+            const carPrefixes = ['ABC', 'BHG', 'CAT', 'EAL', 'KPA', 'RAA', 'TDC', 'VVV'];
+
+            const pool = currentVehicleType === 'MOTO' ? motoPrefixes : carPrefixes;
+            let newPlate = '';
+            // 確保隨機產生的車牌不會與目前場內車輛重複
+            for (let i = 0; i < 10; i++) {
+                const prefix = pool[Math.floor(Math.random() * pool.length)];
+                const digits = Math.floor(1000 + Math.random() * 9000);
+                newPlate = `${prefix}-${digits}`;
+                if (!activeVehicles.some(v => v.plate === newPlate)) break;
+            }
+
+            document.getElementById('plateInput').value = newPlate;
+            document.getElementById('camPlatePreview').textContent = newPlate;
+
+            // 換車牌時立即清除舊帳單
+            if (selectedCheckoutPlate && selectedCheckoutPlate !== newPlate) {
+                clearBillingCardState(`已隨機切換車牌為 [${newPlate}]，請選擇進場或重新查詢出場`);
+            }
+
+            const card = document.getElementById('simulatedVehicleCard');
+            card.classList.add('scale-105');
+            setTimeout(() => card.classList.remove('scale-105'), 200);
+            playSoundEffect('SCAN');
+        }
+
+        // 當使用者手動修改時間模擬器時：立即更新場內預估並重算當前帳單
+        function onSimTimeManualChange() {
+            isSimTimeLocked = true;
+            renderActiveVehiclesTable();
+            if (selectedCheckoutPlate) {
+                recalculateSelectedVehicleBilling(true);
+            }
+        }
+
+        function resetSimTimeToNow() {
+            isSimTimeLocked = false;
+            const now = normalizeToMinute(new Date());
+            document.getElementById('simTimeInput').value = toDatetimeLocalValue(now);
+            renderActiveVehiclesTable();
+            if (selectedCheckoutPlate) {
+                recalculateSelectedVehicleBilling(true);
+            }
+            showToast('模擬器時間已同步回系統當下時間', 'info');
+        }
+
+        function addSimMinutes(mins) {
+            isSimTimeLocked = true;
+            const cur = getSimulatedTime();
+            cur.setMinutes(cur.getMinutes() + mins);
+            document.getElementById('simTimeInput').value = toDatetimeLocalValue(cur);
+            renderActiveVehiclesTable();
+
+            if (selectedCheckoutPlate) {
+                recalculateSelectedVehicleBilling(true);
+            }
+            const label = mins >= 60 ? `+${mins / 60} 小時` : `+${mins} 分鐘`;
+            showToast(`模擬時間已快轉 ${label} (${formatDateTime(cur)})`, 'info');
+        }
+
+        // 專題展示專用：一鍵測試 01:00 切點前後 (00:50、剛好 01:00、01:05、停放 3 天、進場前防呆錯誤)
+        function setExitTo1AMScenario(mode) {
+            isSimTimeLocked = true;
+
+            // 若尚未選取場內車輛，但輸入框車牌在場內，或場內有車，自動幫使用者鎖定第一台或輸入框的車
+            let targetVehicle = null;
+            const inputPlate = normalizePlateString(document.getElementById('plateInput').value);
+            if (selectedCheckoutPlate) {
+                targetVehicle = activeVehicles.find(v => v.plate === selectedCheckoutPlate);
+            }
+            if (!targetVehicle && inputPlate) {
+                targetVehicle = activeVehicles.find(v => v.plate === inputPlate);
+            }
+            if (!targetVehicle && activeVehicles.length > 0) {
+                targetVehicle = activeVehicles[0];
+                document.getElementById('plateInput').value = targetVehicle.plate;
+                document.getElementById('camPlatePreview').textContent = targetVehicle.plate;
+                selectVehicleType(targetVehicle.type);
+            }
+
+            const baseTime = targetVehicle ? normalizeToMinute(targetVehicle.entryTime) : getSimulatedTime();
+            const first1AM = getNext1AMBoundary(baseTime);
+            let targetTime = new Date(first1AM);
+
+            if (mode === 'BEFORE_0050') {
+                // 設為切點前 10 分鐘 (00:50)
+                targetTime = new Date(first1AM.getTime() - 10 * 60000);
+                // 若進場時間原本就在 00:50 之後 (例如 00:55 進場)，則設為 00:58
+                if (targetTime <= baseTime) {
+                    targetTime = new Date(first1AM.getTime() - 1 * 60000);
+                }
+                showToast('⏱️ 已設為凌晨 00:50（尚未到達 01:00 切點，僅收第 1 段）', 'info');
+            } else if (mode === 'EXACT_0100') {
+                // 剛好 01:00 整
+                targetTime = new Date(first1AM);
+                showToast('🎯 已設為剛好凌晨 01:00 整（邊界測試：不跨越切點，僅收前一段！）', 'success');
+            } else if (mode === 'AFTER_0105') {
+                // 跨過 01:00 切點至 01:05
+                targetTime = new Date(first1AM.getTime() + 5 * 60000);
+                showToast('🌙 已設為隔日凌晨 01:05（超過 01:00 切點，自動加算第 2 段費用！）', 'warning');
+            } else if (mode === 'MULTI_3DAYS') {
+                // 模擬停放 3 天 (跨越 3 次凌晨 01:00，例如至第 3 個 01:00 後的 14:30)
+                targetTime = new Date(first1AM);
+                targetTime.setDate(targetTime.getDate() + 2);
+                targetTime.setHours(14, 30, 0, 0);
+                showToast('📅 已設為停放 3 天後出場（展示跨多日分段明細拆解）', 'warning');
+            } else if (mode === 'ERROR_BEFORE_ENTRY') {
+                // 故意設為進場時間前 30 分鐘，展示防呆阻擋
+                targetTime = new Date(baseTime.getTime() - 30 * 60000);
+                showToast('⏪ 已設為進場時間前 30 分鐘（測試出場早於進場的紅框防呆鎖定）', 'error');
+            }
+
+            document.getElementById('simTimeInput').value = toDatetimeLocalValue(targetTime);
+            renderActiveVehiclesTable();
+
+            if (targetVehicle) {
+                selectedCheckoutPlate = targetVehicle.plate;
+                recalculateSelectedVehicleBilling(true);
+            }
+        }
+
+        // 當出場時間早於進場時間時，提供一鍵修復為進場後 1 小時
+        function fixInvalidExitTimeTo1HourAfterEntry() {
+            if (!selectedCheckoutPlate) return;
+            const vehicle = activeVehicles.find(v => v.plate === selectedCheckoutPlate);
+            if (!vehicle) return;
+
+            isSimTimeLocked = true;
+            const fixedExit = new Date(normalizeToMinute(vehicle.entryTime).getTime() + 60 * 60000);
+            document.getElementById('simTimeInput').value = toDatetimeLocalValue(fixedExit);
+            renderActiveVehiclesTable();
+            recalculateSelectedVehicleBilling(false);
+            showToast('已修正出場時間為進場後 1 小時，並重新計算費用！', 'success');
+        }
+
+        /********************************************************************
+         * 9. 進場與出場核心業務流程
+         ********************************************************************/
+        function simulateEntry() {
+            const rawInput = document.getElementById('plateInput').value;
+            const plate = normalizePlateString(rawInput);
+            document.getElementById('plateInput').value = plate;
+            document.getElementById('camPlatePreview').textContent = plate || '---';
+
+            if (!plate || !isValidPlateFormat(plate)) {
+                triggerInputShake();
+                playSoundEffect('WARNING');
+                showToast('車牌格式無效！請輸入包含英文字母與數字的車牌（如 ABC-1234）', 'error');
+                return;
+            }
+
+            // 防呆：檢查是否已經在場內 (禁止同一台車重複進場)
+            const existing = activeVehicles.find(v => v.plate === plate);
+            if (existing) {
+                triggerInputShake();
+                playSoundEffect('WARNING');
+                showToast(`⚠️ 禁止重複進場：車牌 [${plate}] 已於 ${formatDateTime(existing.entryTime)} 進場且尚在場內！`, 'error');
+                return;
+            }
+            // 檢查車位上限與自動分配空車位
+            const allocatedSpot = findFirstAvailableSpot(currentVehicleType);
+            if (!allocatedSpot) {
+                triggerInputShake();
+                playSoundEffect('WARNING');
+                const typeLabel = currentVehicleType === 'CAR' ? '汽車' : '機車';
+                showToast(`目前${typeLabel}車位已滿，無法放行進場！`, 'warning');
+                return;
+            }
+
+            const entryTime = getSimulatedTime();
+
+            switchCamChannel('ENTRY');
+            document.getElementById('camPlatePreview').textContent = plate;
+            document.getElementById('camStatusBadge').textContent = `ENTRY RECORDED: ${plate}`;
+
+            // 佔用該車位
+            allocatedSpot.status = 'occupied';
+            allocatedSpot.plate = plate;
+            lastHighlightedSpotId = allocatedSpot.id;
+
+            // 新增至場內清單並寫入 LocalStorage
+            activeVehicles.unshift({
+                plate: plate,
+                type: currentVehicleType,
+                entryTime: entryTime.toISOString(),
+                spotId: allocatedSpot.id
+            });
+            saveStateToStorage();
+
+            // 若剛進場的車牌與先前帳單不同，清空舊帳單
+            clearBillingCardState(`車輛 [${plate}] 已分配至車位 [${allocatedSpot.id}] 並完成進場`);
+
+            const typeName = currentVehicleType === 'MOTO' ? '機車' : '汽車';
+            openGateWithAutoClose(`歡迎 ${plate} (${typeName}) 請停放至 ${allocatedSpot.id}`);
+            showToast(`${typeName} [${plate}] 辨識成功！已自動分配車位 [${allocatedSpot.id}] 並開啟柵欄。`, 'success');
+
+            updateDashboardAndTables();
+            setTimeout(() => highlightSpotOnMap(allocatedSpot.id), 150);
+        }
+
+        // 點擊場內車輛列表的「模擬出場」快捷按鈕
+        function quickTriggerExitFromTable(plate) {
+            const vehicle = activeVehicles.find(v => v.plate === plate);
+            if (!vehicle) return;
+
+            document.getElementById('plateInput').value = vehicle.plate;
+            document.getElementById('camPlatePreview').textContent = vehicle.plate;
+            selectVehicleType(vehicle.type);
+
+            selectedCheckoutPlate = vehicle.plate;
+            simulateExitLookup(vehicle.plate, false);
+        }
+
+        // 模擬出場車牌辨識與費用試算
+        function simulateExitLookup(overridePlate = null, silentToast = false) {
+            const rawPlate = overridePlate || document.getElementById('plateInput').value;
+            const plate = normalizePlateString(rawPlate);
+            document.getElementById('plateInput').value = plate;
+            document.getElementById('camPlatePreview').textContent = plate || '---';
+
+            if (!plate) {
+                triggerInputShake();
+                clearBillingCardState('請先輸入欲出場的車牌號碼');
+                playSoundEffect('WARNING');
+                showToast('請輸入欲出場的車牌號碼！', 'warning');
+                return;
+            }
+
+            const vehicle = activeVehicles.find(v => v.plate === plate);
+            if (!vehicle) {
+                // 查無車輛時，立即清空上一張帳單，防止誤結上一台車！
+                triggerInputShake();
+                clearBillingCardState(`⚠️ 場內查無車牌 [${plate}] 的停放紀錄，已清除舊帳單`);
+                playSoundEffect('WARNING');
+                showToast(`場內查無車牌 [${plate}] 的進場紀錄，已清空帳單避免結錯車！`, 'error');
+                return;
+            }
+
+            selectedCheckoutPlate = vehicle.plate;
+            switchCamChannel('EXIT');
+            selectVehicleType(vehicle.type);
+            document.getElementById('camStatusBadge').textContent = `BILLING: ${vehicle.plate}`;
+            document.getElementById('targetVehicleHint').textContent = `基準車牌: ${vehicle.plate}`;
+
+            recalculateSelectedVehicleBilling(silentToast);
+        }
+
+        // 針對目前選定的出場車輛，依據當前模擬時間重新計算並渲染帳單或錯誤防呆
+        function recalculateSelectedVehicleBilling(silentToast = false) {
+            if (!selectedCheckoutPlate) return;
+            const vehicle = activeVehicles.find(v => v.plate === selectedCheckoutPlate);
+            if (!vehicle) {
+                clearBillingCardState();
+                return;
+            }
+
+            const exitTime = getSimulatedTime();
+            const entryTime = normalizeToMinute(vehicle.entryTime);
+            const calc = calculateParkingFee(vehicle.type, entryTime, exitTime);
+
+            // 若出場時間早於進場時間：顯示醒目紅框錯誤並鎖定繳費按鈕
+            if (!calc.isValid) {
+                pendingCheckoutCalc = null;
+                document.getElementById('billingEmptyHint').classList.add('hidden');
+                document.getElementById('billingDetailsContent').classList.add('hidden');
+                document.getElementById('billingTimeErrorBox').classList.remove('hidden');
+
+                document.getElementById('billStatusTag').textContent = '時間異常 (禁止結帳)';
+                document.getElementById('billStatusTag').className = 'px-2.5 py-0.5 text-xs font-mono font-bold rounded-full bg-red-500/20 text-red-300 border border-red-500/40';
+
+                document.getElementById('billingTimeErrorDetail').innerHTML = `
+                    車牌 <strong>${vehicle.plate}</strong> 的進場時間為 <strong>${formatDateTime(entryTime)}</strong>，<br>
+                    但目前設定的出場時間為 <strong>${formatDateTime(exitTime)}</strong>（早於進場時間）。<br>
+                    請調整上方「模擬出場時間」或點擊下方按鈕修正後再行結帳！
+                `;
+
+                const payBtn = document.getElementById('confirmPayBtn');
+                if (payBtn) payBtn.disabled = true;
+
+                if (!silentToast) {
+                    playSoundEffect('WARNING');
+                    showToast(`⚠️ 出場時間 (${formatDateTime(exitTime)}) 早於進場時間，請調整時間！`, 'error');
+                }
+                return;
+            }
+
+            // 時間有效：儲存計算結果並渲染明細
+            pendingCheckoutCalc = {
+                plate: vehicle.plate,
+                ...calc
+            };
+            renderBillingDetailCard(pendingCheckoutCalc);
+
+            if (!silentToast) {
+                playSoundEffect('SCAN');
+                showToast(`已試算 [${vehicle.plate}] 出場費用：NT$ ${calc.totalFee}（共 ${calc.segments.length} 個計費段）`, 'info');
+            }
+        }
+
+        function renderBillingDetailCard(calc) {
+            document.getElementById('billingEmptyHint').classList.add('hidden');
+            document.getElementById('billingTimeErrorBox').classList.add('hidden');
+            document.getElementById('billingDetailsContent').classList.remove('hidden');
+
+            const payBtn = document.getElementById('confirmPayBtn');
+            payBtn.disabled = false;
+            document.getElementById('confirmPayBtnText').textContent = '模擬繳費並開柵門放行';
+
+            document.getElementById('billStatusTag').textContent = '待繳費放行';
+            document.getElementById('billStatusTag').className = 'px-2.5 py-0.5 text-xs font-mono font-bold rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40';
+
+            document.getElementById('billPlateAndType').textContent = `${calc.plate} (${calc.vehicleType === 'MOTO' ? '機車' : '汽車'})`;
+            document.getElementById('billCrossCount').textContent = calc.cross1AMCount > 0 
+                ? `共 ${calc.segments.length} 段 (跨 ${calc.cross1AMCount} 次 01:00)` 
+                : `共 1 段 (未跨 01:00 切點)`;
+
+            document.getElementById('billEntryTime').textContent = formatDateTime(calc.entryTime);
+            document.getElementById('billExitTime').textContent = formatDateTime(calc.exitTime);
+            document.getElementById('billTotalDuration').textContent = calc.durationText;
+            document.getElementById('billFinalFee').textContent = calc.totalFee;
+
+            const boundaryNoteEl = document.getElementById('billBoundaryNote');
+            if (calc.endedExactlyAt1AM) {
+                boundaryNoteEl.textContent = '🎯 剛好 01:00 整出場，不加算下一段！';
+                boundaryNoteEl.className = 'text-[11px] font-mono font-bold text-emerald-400';
+            } else if (calc.cross1AMCount > 0) {
+                boundaryNoteEl.textContent = `🌙 超過 01:00 切點，已拆分為 ${calc.segments.length} 段累加`;
+                boundaryNoteEl.className = 'text-[11px] font-mono font-bold text-rose-400';
+            } else {
+                boundaryNoteEl.textContent = '✓ 當日單一計費週期';
+                boundaryNoteEl.className = 'text-[11px] font-mono text-slate-400';
+            }
+
+            const segContainer = document.getElementById('billSegmentsList');
+            segContainer.innerHTML = calc.segments.map(seg => `
+                <div class="p-2.5 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between gap-2">
+                    <div>
+                        <div class="font-mono text-[11px] text-slate-400 flex flex-wrap items-center gap-1">
+                            <span class="text-cyan-300 font-bold">第 ${seg.index} 段：</span>
+                            <span>${formatDateTime(seg.start)} → ${formatDateTime(seg.end)}</span>
+                            ${seg.crossed1AMAfterThis ? '<span class="px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-300 text-[10px] border border-rose-500/30">01:00切點分段</span>' : ''}
+                            ${seg.isExact1AMEnd ? '<span class="px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 text-[10px] border border-emerald-500/30">剛好01:00截止</span>' : ''}
+                        </div>
+                        <div class="text-xs text-slate-200 mt-0.5">${seg.formulaNote}</div>
+                    </div>
+                    <div class="font-mono font-bold text-amber-400 text-sm shrink-0">
+                        $${seg.fee}
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // 確認模擬繳費並開啟柵欄放行 (含防連按 Idempotency 保護)
+        function confirmPaymentAndOpenGate() {
+            if (isProcessingPayment || !pendingCheckoutCalc || !pendingCheckoutCalc.isValid) {
+                return;
+            }
+
+            const { plate, vehicleType, entryTime, exitTime, durationText, cross1AMCount, segments, totalFee } = pendingCheckoutCalc;
+
+            // 再次確認該車仍在場內，防止重複扣款入帳
+            const exitingVehicle = activeVehicles.find(v => v.plate === plate);
+            if (!exitingVehicle) {
+                clearBillingCardState(`車輛 [${plate}] 已經完成出場，無須重複結帳`);
+                return;
+            }
+
+            const releasedSpotId = exitingVehicle.spotId;
+
+            // 立即上鎖防止連按
+            isProcessingPayment = true;
+            const payBtn = document.getElementById('confirmPayBtn');
+            if (payBtn) payBtn.disabled = true;
+
+            // 從場內清單移除並釋放車位
+            activeVehicles = activeVehicles.filter(v => v.plate !== plate);
+            releaseParkingSpot(releasedSpotId);
+            lastHighlightedSpotId = releasedSpotId;
+
+            // 寫入唯一一筆歷史出場收費紀錄表
+            historyRecords.unshift({
+                id: `${Date.now()}_${plate}`,
+                plate,
+                type: vehicleType,
+                spotId: releasedSpotId || '-',
+                entryTime: entryTime.toISOString(),
+                exitTime: exitTime.toISOString(),
+                durationText,
+                cross1AMCount,
+                segmentCount: segments.length,
+                fee: totalFee
+            });
+
+            saveStateToStorage();
+
+            // 升起柵欄放行
+            openGateWithAutoClose(`${plate} 繳費完成 ($${totalFee}) 祝您行車平安`);
+            showToast(`✅ 車輛 [${plate}] 已完成繳費 NT$ ${totalFee}，車位 [${releasedSpotId || '-'}] 已釋放恢復空閒！`, 'success');
+
+            // 重置結算卡狀態並解鎖
+            clearBillingCardState(`✅ 車輛 [${plate}] 已繳費 NT$ ${totalFee} 並釋放車位 [${releasedSpotId || '-'}]！`);
+            document.getElementById('billStatusTag').textContent = '已完成出場放行';
+            document.getElementById('billStatusTag').className = 'px-2.5 py-0.5 text-xs font-mono font-bold rounded-full bg-emerald-500/20 text-emerald-300';
+
+            updateDashboardAndTables();
+            if (releasedSpotId) {
+                setTimeout(() => highlightSpotOnMap(releasedSpotId), 150);
+            }
+        }
+
+        /********************************************************************
+         * 10. 渲染統計看板、車位即時平面圖、場內車輛表、歷史紀錄表
+         ********************************************************************/
+        function updateDashboardAndTables() {
+            const carOccupied = activeVehicles.filter(v => v.type === 'CAR').length;
+            const motoOccupied = activeVehicles.filter(v => v.type === 'MOTO').length;
+            const carAvail = parkingSpots.filter(s => s.type === 'CAR' && s.status === 'available').length;
+            const motoAvail = parkingSpots.filter(s => s.type === 'MOTO' && s.status === 'available').length;
+            const totalSpaces = MAX_CAR_SPACES + MAX_MOTO_SPACES;
+            const available = carAvail + motoAvail;
+            const totalRevenue = historyRecords.reduce((acc, r) => acc + r.fee, 0);
+
+            document.getElementById('statCarCount').textContent = carOccupied;
+            document.getElementById('statMotoCount').textContent = motoOccupied;
+            document.getElementById('statAvailableSpaces').textContent = available;
+            document.getElementById('statTotalRevenue').textContent = totalRevenue.toLocaleString();
+            document.getElementById('statCompletedCount').textContent = historyRecords.length;
+
+            const occPercent = Math.min(100, Math.round(((carOccupied + motoOccupied) / totalSpaces) * 100));
+            document.getElementById('occupancyProgressBar').style.width = `${Math.max(4, occPercent)}%`;
+
+            // 更新平面圖區域剩餘徽章
+            const mapCarBadge = document.getElementById('mapCarAvailBadge');
+            const mapMotoBadge = document.getElementById('mapMotoAvailBadge');
+            if (mapCarBadge) mapCarBadge.textContent = `剩餘 ${carAvail} / ${MAX_CAR_SPACES} 格`;
+            if (mapMotoBadge) mapMotoBadge.textContent = `剩餘 ${motoAvail} / ${MAX_MOTO_SPACES} 格`;
+
+            renderParkingMap();
+            renderActiveVehiclesTable();
+            renderHistoryTable();
+        }
+
+        // 渲染車位即時平面圖 (汽車 C01~C30 / 機車 M01~M50)
+        function renderParkingMap() {
+            const carGrid = document.getElementById('carParkingGrid');
+            const motoGrid = document.getElementById('motoParkingGrid');
+            if (!carGrid || !motoGrid) return;
+
+            const renderSpotButton = (spot) => {
+                const isOccupied = spot.status === 'occupied';
+                const styleClass = isOccupied
+                    ? 'bg-rose-500/30 hover:bg-rose-500/45 border-rose-400 text-rose-200 shadow-inner'
+                    : 'bg-emerald-500/20 hover:bg-emerald-500/35 border-emerald-500/60 text-emerald-300';
+                const titleText = isOccupied
+                    ? `${spot.id} - 使用中 (${spot.plate || ''})`
+                    : `${spot.id} - 空車位`;
+                const dotColor = isOccupied ? 'bg-rose-400' : 'bg-emerald-400';
+
+                return `
+                    <button
+                        type="button"
+                        id="spot-btn-${spot.id}"
+                        onclick="openSpotDetailModal('${spot.id}')"
+                        title="${titleText}"
+                        class="parking-spot relative h-11 rounded-lg border font-mono text-[11px] font-bold flex flex-col items-center justify-center ${styleClass}"
+                    >
+                        <span class="w-1.5 h-1.5 rounded-full ${dotColor} mb-0.5"></span>
+                        <span>${spot.id}</span>
+                    </button>
+                `;
+            };
+
+            carGrid.innerHTML = parkingSpots.filter(s => s.type === 'CAR').map(renderSpotButton).join('');
+            motoGrid.innerHTML = parkingSpots.filter(s => s.type === 'MOTO').map(renderSpotButton).join('');
+        }
+
+        // 開啟車位詳細資訊 Modal
+        function openSpotDetailModal(spotId) {
+            const spot = parkingSpots.find(s => s.id === spotId);
+            if (!spot) return;
+
+            const modal = document.getElementById('spotDetailModal');
+            const iconBox = document.getElementById('spotModalIconBox');
+            const titleEl = document.getElementById('spotModalTitle');
+            const subtitleEl = document.getElementById('spotModalSubtitle');
+            const bodyEl = document.getElementById('spotModalBody');
+            const footerEl = document.getElementById('spotModalFooter');
+
+            const areaName = spot.type === 'CAR' ? '汽車停車區' : '機車停車區';
+            titleEl.textContent = `車位編號：${spot.id}`;
+            subtitleEl.textContent = `${areaName} • 即時監控資訊`;
+            iconBox.textContent = spot.id;
+
+            let actionFooterHtml = `
+                <button onclick="closeSpotDetailModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-xs transition">
+                    關閉視窗
+                </button>
+            `;
+
+            if (spot.status === 'available') {
+                iconBox.className = 'w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-300 flex items-center justify-center font-mono font-extrabold text-sm border border-emerald-400';
+                bodyEl.innerHTML = `
+                    <div class="p-4 rounded-xl bg-emerald-950/50 border border-emerald-500/30 space-y-2 text-xs">
+                        <div class="flex items-center justify-between">
+                            <span class="text-slate-400">車位編號</span>
+                            <span class="font-mono font-bold text-white text-sm">${spot.id}</span>
+                        </div>
+                        <div class="flex items-center justify-between">
+                            <span class="text-slate-400">車位狀態</span>
+                            <span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/40">空閒（可停車）</span>
+                        </div>
+                        <div class="text-slate-400 pt-1">
+                            車輛進場時系統將自動依序分配至此空車位。
+                        </div>
+                    </div>
+                `;
+            } else if (spot.status === 'occupied') {
+                iconBox.className = 'w-10 h-10 rounded-xl bg-rose-500/20 text-rose-300 flex items-center justify-center font-mono font-extrabold text-sm border border-rose-400';
+                const vehicle = activeVehicles.find(v => v.plate === spot.plate || v.spotId === spot.id);
+                if (vehicle) {
+                    const simNow = getSimulatedTime();
+                    const calc = calculateParkingFee(vehicle.type, vehicle.entryTime, simNow);
+                    const typeName = vehicle.type === 'CAR' ? '汽車 (Car)' : '機車 (Moto)';
+                    const durationDisplay = calc.isValid ? calc.durationText : '時間異常（模擬時間早於進場）';
+                    const feeDisplay = calc.isValid ? `NT$ ${calc.totalFee}` : '無法試算';
+
+                    bodyEl.innerHTML = `
+                        <div class="p-4 rounded-xl bg-slate-950 border border-rose-500/40 space-y-2.5 text-xs">
+                            <div class="flex items-center justify-between">
+                                <span class="text-slate-400">車位編號</span>
+                                <span class="font-mono font-bold text-rose-300 text-sm">${spot.id} (使用中)</span>
+                            </div>
+                            <div class="flex items-center justify-between">
+                                <span class="text-slate-400">停放車牌號碼</span>
+                                <span class="font-mono font-extrabold text-white text-base">${vehicle.plate}</span>
+                            </div>
+                            <div class="flex items-center justify-between">
+                                <span class="text-slate-400">車輛種類</span>
+                                <span class="text-slate-200 font-semibold">${typeName}</span>
+                            </div>
+                            <div class="flex items-center justify-between">
+                                <span class="text-slate-400">進場時間</span>
+                                <span class="font-mono text-cyan-300">${formatDateTime(vehicle.entryTime)}</span>
+                            </div>
+                            <div class="flex items-center justify-between">
+                                <span class="text-slate-400">目前停車時數</span>
+                                <span class="font-mono font-bold text-slate-100">${durationDisplay}</span>
+                            </div>
+                            <div class="flex items-center justify-between pt-2 border-t border-slate-800">
+                                <span class="text-slate-400">目前預估停車費用</span>
+                                <span class="font-mono font-extrabold text-amber-400 text-base">${feeDisplay}</span>
+                            </div>
+                        </div>
+                    `;
+                    actionFooterHtml = `
+                        <button onclick="closeSpotDetailModal(); quickTriggerExitFromTable('${vehicle.plate}')" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition">
+                            帶入出場結算
+                        </button>
+                    ` + actionFooterHtml;
+                }
+            }
+
+            footerEl.innerHTML = actionFooterHtml;
+            modal.classList.remove('hidden');
+        }
+
+        function closeSpotDetailModal() {
+            const modal = document.getElementById('spotDetailModal');
+            if (modal) modal.classList.add('hidden');
+        }
+
+        function renderActiveVehiclesTable() {
+            const tbody = document.getElementById('activeVehiclesTableBody');
+            document.getElementById('activeListBadge').textContent = `${activeVehicles.length} 輛`;
+
+            if (activeVehicles.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="6" class="py-8 text-center text-slate-500 text-xs">
+                            目前場內無停放車輛，請由上方控制台點擊「模擬進場辨識」新增車輛。
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            const simNow = getSimulatedTime();
+
+            tbody.innerHTML = activeVehicles.map(v => {
+                const calc = calculateParkingFee(v.type, v.entryTime, simNow);
+                const isSelected = selectedCheckoutPlate === v.plate;
+                const rowHighlight = isSelected ? 'bg-amber-500/10 border-l-2 border-amber-400' : 'hover:bg-slate-800/40';
+
+                const typeBadge = v.type === 'MOTO'
+                    ? '<span class="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 text-xs"><i class="fa-solid fa-motorcycle mr-1"></i>機車</span>'
+                    : '<span class="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 text-xs"><i class="fa-solid fa-car-side mr-1"></i>汽車</span>';
+
+                let statusHtml = '';
+                if (!calc.isValid) {
+                    statusHtml = `<div class="text-xs font-bold text-red-400"><i class="fa-solid fa-circle-exclamation mr-1"></i>模擬時間早於進場</div>`;
+                } else {
+                    statusHtml = `
+                        <div class="text-xs text-slate-200">${calc.durationText}</div>
+                        <div class="text-[11px] text-amber-400 font-bold">
+                            預估 $${calc.totalFee}
+                            ${calc.cross1AMCount > 0 ? `<span class="text-rose-400">(共${calc.segments.length}段/跨01:00×${calc.cross1AMCount})</span>` : ''}
+                            ${calc.endedExactlyAt1AM ? `<span class="text-emerald-400">(剛好01:00不加收)</span>` : ''}
+                        </div>
+                    `;
+                }
+
+                return `
+                    <tr class="${rowHighlight} transition">
+                        <td class="py-3 px-2">
+                            <button type="button" onclick="highlightSpotOnMap('${v.spotId || ''}')" class="px-2 py-0.5 rounded bg-cyan-500/15 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/30 font-mono text-xs font-bold transition" title="在平面圖高亮顯示此車位">
+                                ${v.spotId || '-'}
+                            </button>
+                        </td>
+                        <td class="py-3 px-2 font-bold text-white">
+                            ${v.plate}
+                            ${isSelected ? '<span class="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-amber-500 text-slate-950 font-sans font-extrabold">計費中</span>' : ''}
+                        </td>
+                        <td class="py-3 px-2">${typeBadge}</td>
+                        <td class="py-3 px-2 text-xs text-slate-300">${formatDateTime(v.entryTime)}</td>
+                        <td class="py-3 px-2">${statusHtml}</td>
+                        <td class="py-3 px-2 text-right">
+                            <button onclick="quickTriggerExitFromTable('${v.plate}')" class="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500 text-amber-300 hover:text-slate-950 font-sans font-bold text-xs border border-amber-500/40 transition">
+                                模擬出場
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function renderHistoryTable() {
+            const tbody = document.getElementById('historyVehiclesTableBody');
+            document.getElementById('historyListBadge').textContent = `${historyRecords.length} 筆`;
+
+            if (historyRecords.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="4" class="py-8 text-center text-slate-500 text-xs">
+                            尚無已出場收費紀錄。
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            tbody.innerHTML = historyRecords.map(r => {
+                const typeTag = r.type === 'MOTO'
+                    ? '<span class="text-amber-400 text-xs">機車</span>'
+                    : '<span class="text-sky-400 text-xs">汽車</span>';
+                const segCount = r.segmentCount || (r.cross1AMCount + 1);
+
+                return `
+                    <tr class="hover:bg-slate-800/40 transition">
+                        <td class="py-3 px-2">
+                            <div class="font-bold text-white">${r.plate}</div>
+                            <div>${typeTag}</div>
+                        </td>
+                        <td class="py-3 px-2 text-[11px] text-slate-300">
+                            <div>進: ${formatDateTime(r.entryTime)}</div>
+                            <div class="text-cyan-300">出: ${formatDateTime(r.exitTime)}</div>
+                        </td>
+                        <td class="py-3 px-2 text-xs">
+                            <div class="text-slate-200">${r.durationText}</div>
+                            <div class="text-[10px] ${r.cross1AMCount > 0 ? 'text-rose-400' : 'text-slate-500'}">
+                                共 ${segCount} 段 (跨01:00: ${r.cross1AMCount} 次)
+                            </div>
+                        </td>
+                        <td class="py-3 px-2 text-right font-extrabold text-emerald-400 text-sm">
+                            NT$ ${r.fee}
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        /********************************************************************
+         * 11. 匯出 CSV 與清除紀錄 / 重置示範資料功能
+         ********************************************************************/
+        function escapeCsvCell(val) {
+            const str = String(val ?? '').replace(/"/g, '""');
+            return `"${str}"`;
+        }
+
+        function exportHistoryCSV() {
+            if (historyRecords.length === 0) {
+                playSoundEffect('WARNING');
+                showToast('目前無歷史收費紀錄可供匯出！', 'warning');
+                return;
+            }
+
+            const headers = ['車牌號碼', '車種', '進場時間', '出場時間', '停留時間', '計費段數', '跨凌晨01:00次數', '實收金額(NT$)'];
+            const rows = historyRecords.map(r => [
+                r.plate,
+                r.type === 'MOTO' ? '機車' : '汽車',
+                formatDateTime(r.entryTime),
+                formatDateTime(r.exitTime),
+                r.durationText,
+                r.segmentCount || (r.cross1AMCount + 1),
+                r.cross1AMCount,
+                r.fee
+            ]);
+
+            const csvContent = '\uFEFF' + [headers, ...rows]
+                .map(row => row.map(escapeCsvCell).join(','))
+                .join('\r\n');
+
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `智慧停車場收費報表_${formatDateTime(new Date()).replace(/[: ]/g, '_')}.csv`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+
+            showToast(`已成功匯出 ${historyRecords.length} 筆 CSV 歷史收費報表！`, 'success');
+        }
+
+        function clearHistoryRecords() {
+            if (historyRecords.length === 0) {
+                showToast('目前歷史紀錄已經是空的', 'info');
+                return;
+            }
+
+            const btn = document.getElementById('clearHistoryBtn');
+            if (!clearConfirmPending) {
+                clearConfirmPending = true;
+                btn.textContent = '確定清除？再點一次';
+                btn.className = 'px-2.5 py-1 rounded-lg bg-rose-600 text-white text-xs font-bold border border-rose-400 transition';
+                setTimeout(() => {
+                    clearConfirmPending = false;
+                    btn.textContent = '清除紀錄';
+                    btn.className = 'px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-rose-950 text-xs text-slate-400 hover:text-rose-300 border border-slate-700 transition';
+                }, 3500);
+                return;
+            }
+
+            clearConfirmPending = false;
+            btn.textContent = '清除紀錄';
+            btn.className = 'px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-rose-950 text-xs text-slate-400 hover:text-rose-300 border border-slate-700 transition';
+
+            historyRecords = [];
+            saveStateToStorage();
+            updateDashboardAndTables();
+            showToast('已清空所有歷史出場收費紀錄（並已同步更新至瀏覽器儲存空間）', 'info');
+        }
+
+        function resetToDemoDefaults() {
+            localStorage.removeItem(STORAGE_KEY_ACTIVE);
+            localStorage.removeItem(STORAGE_KEY_HISTORY);
+            localStorage.removeItem(STORAGE_KEY_SPOTS);
+            isSimTimeLocked = false;
+            clearBillingCardState();
+            createDefaultDemoData();
+            saveStateToStorage();
+            updateDashboardAndTables();
+            showToast('已還原為系統預設示範車輛、車位狀態與收費紀錄！', 'success');
+        }
+
+        function toggleRuleModal(show) {
+            const modal = document.getElementById('ruleModal');
+            if (show) {
+                modal.classList.remove('hidden');
+            } else {
+                modal.classList.add('hidden');
+            }
+        }
+
+        /********************************************************************
+         * 12. 系統初始化與預設展示資料
+         ********************************************************************/
+        function createDefaultDemoData() {
+            const now = normalizeToMinute(new Date());
+            document.getElementById('simTimeInput').value = toDatetimeLocalValue(now);
+
+            // 初始化全部為綠色空車位（汽車 C01～C30、機車 M01～M50）
+            initializeParkingSpots();
+
+            // 內建 3 筆在場內範例車輛（自動配對 M01, M02, C01）
+            const moto1Entry = new Date(now.getTime() - 95 * 60 * 1000); // 1小時35分前 (機車 $20)
+            const moto2Entry = new Date(now.getTime() - 250 * 60 * 1000); // 4小時10分前 (機車達當日上限 $30)
+            const car1Entry = new Date(now.getTime() - 140 * 60 * 1000); // 2小時20分前 (汽車計次 $120)
+
+            activeVehicles = [
+                {
+                    plate: 'MBM-5678',
+                    type: 'MOTO',
+                    spotId: 'M01',
+                    entryTime: moto1Entry.toISOString()
+                },
+                {
+                    plate: 'NAA-8899',
+                    type: 'MOTO',
+                    spotId: 'M02',
+                    entryTime: moto2Entry.toISOString()
+                },
+                {
+                    plate: 'ABC-1234',
+                    type: 'CAR',
+                    spotId: 'C01',
+                    entryTime: car1Entry.toISOString()
+                }
+            ];
+
+            syncParkingSpotsWithActiveVehicles();
+
+            const histEntry = new Date(now.getTime() - 360 * 60 * 1000);
+            const histExit = new Date(now.getTime() - 60 * 60 * 1000);
+            const demoHistCalc = calculateParkingFee('CAR', histEntry, histExit);
+
+            historyRecords = [
+                {
+                    id: 'demo_hist_1',
+                    plate: 'CAT-9999',
+                    type: 'CAR',
+                    spotId: 'C02',
+                    entryTime: histEntry.toISOString(),
+                    exitTime: histExit.toISOString(),
+                    durationText: demoHistCalc.durationText,
+                    cross1AMCount: demoHistCalc.cross1AMCount,
+                    segmentCount: demoHistCalc.segments.length,
+                    fee: demoHistCalc.totalFee
+                }
+            ];
+        }
+
+        function initSystem() {
+            const now = normalizeToMinute(new Date());
+            document.getElementById('simTimeInput').value = toDatetimeLocalValue(now);
+
+            // 優先從 LocalStorage 載入持久化資料，若無資料才建立預設示範資料
+            const loaded = loadStateFromStorage();
+            if (!loaded) {
+                createDefaultDemoData();
+                saveStateToStorage();
+            }
+
+            clearBillingCardState();
+            updateDashboardAndTables();
+        }
+
+        // 每秒更新系統時鐘與監視器 OSD 時間戳記
+        function startSystemClock() {
+            const tick = () => {
+                const now = new Date();
+                const formatted = formatDateTimeSec(now);
+                document.getElementById('liveClock').textContent = formatted;
+                document.getElementById('camOsdTime').textContent = formatted;
+
+                if (!isSimTimeLocked) {
+                    document.getElementById('simTimeInput').value = toDatetimeLocalValue(normalizeToMinute(now));
+                }
+            };
+            tick();
+            setInterval(tick, 1000);
+        }
+
+        window.onload = function () {
+            startSystemClock();
+            initSystem();
+        };
+    </script>
+</body>
+</html>
